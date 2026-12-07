@@ -4,58 +4,91 @@ import re
 
 from good_pi_filter.models import PiiCategory, PiiMatch
 
+MIN_NAME_LEN, MAX_LABEL_NAME_LEN, MAX_LABEL_TOKEN_LEN = 2, 6, 9
+MIN_KOR_NAME_LEN, MAX_KOR_NAME_LEN = 3, 4
+HSPACE = r"[ \t\u00a0\u3000]"
+
 KOREAN_SURNAMES = frozenset(
     "김이박최정강조윤장임한오서신권황안송전홍유고문양손배백허남심노하곽성차주우"
-    "구나민진지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국어은편구용"
+    "구나민진지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국어은편용"
 )
 COMPOUND_SURNAMES = frozenset({"남궁", "황보", "제갈", "선우", "독고", "사공", "서문", "동방"})
-LABEL_STOPWORDS = frozenset({"미정", "없음", "익명", "해당없음", "공란", "미기재", "비공개", "테스트"})
+ORG_ROLE_SUFFIXES = ("팀", "부", "과", "실", "센터", "장", "관")
+SPACED_NIM_BAD_SUFFIXES = (*ORG_ROLE_SUFFIXES, "자", "원", "생", "객", "모", "진")
+TITLE_ENDINGS = ("교수", "팀장", "대리", "과장", "차장", "부장", "주임", "이사", "사원", "선생")
+
+LABEL_STOPWORDS = frozenset({"미정", "없음", "익명", "해당없음", "공란", "미기재", "비공개", "테스트", "모두", "전원"})
 HONORIFIC_STOPWORDS = frozenset({
-    "선생", "부모", "사장", "하나", "부처", "손", "고객", "회원", "사용자", "담당자", "작성자",
-    "발표자", "대표자", "관리자", "교수", "박사", "원장", "팀장", "대리", "과장", "차장", "부장",
-    "주임", "이사", "대표", "기사", "작가", "기자", "변호사", "강사", "선배", "후배", "조교",
-    "신부", "성도", "장모", "이모", "고모", "삼촌", "조카", "대학", "대학원", "학부", "고등",
-    "중등", "초등", "신입", "신규", "기존", "경력", "개발", "인턴", "마케팅", "기획", "영업",
-    "인사", "재무", "회계", "운영", "연구", "전공", "지도", "담당", "수석", "선임", "책임",
-    "전임", "초빙", "객원", "겸임", "명예", "한국", "외국", "본인", "타인", "아저", "아가",
-    "수박", "해바라기",
+    "선생", "부모", "학부모", "사장", "하나", "부처", "고객", "회원", "사용자", "담당자", "작성자",
+    "발표자", "대표자", "관리자", "지원자", "신청자", "관계자", "참가자", "참석자", "소비자",
+    "구독자", "구매자", "기획자", "설계자", "진행자", "후보자", "보호자", "대상자", "합격자",
+    "당첨자", "운영진", "임직원", "교직원", "연구원", "상담원", "공무원", "변호사", "강사", "선배",
+    "후배", "조교", "신부", "성도", "이모", "고모", "삼촌", "조카", "대학원", "신입생", "해바라기",
 })
 
-_POST_PARTICLE = r"(?=(?:께서는|께서|에게|한테|이랑|으로|께|은|는|이|가|을|를|의|과|와|도|만|랑|로)?(?![가-힣]))"
-LABEL_RE = re.compile(
-    r"(?<![가-힣])(?:이름|성명|성함|작성자|담당자|발표자|대표자|수신인|발신인|신청자|참석자)"
-    r"(?:[ \t]*[:：][ \t]*|[ \t]+-[ \t]+)"
-    r"([가-힣]{2,6}(?![ \t]*[:：])(?:[ \t]*,[ \t]*[가-힣]{2,6}(?![ \t]*[:：]))*)(?![가-힣])"
+_HONORIFIC_WORDS = (
+    r"교수님|연구원님|팀장님|대리님|과장님|차장님|부장님|이사님|주임님|사원님|학우님|학생님|박사님|"
+    r"연구원|교수|박사|학우|학생|팀장|대리|과장|차장|부장|이사|주임|사원|씨|님"
 )
-TOKEN_RE = re.compile(r"[가-힣]{2,6}")
-HONORIFIC_SPACED_RE = re.compile(rf"(?<![가-힣])([가-힣]{{2,6}})[ \t]+(?:님|씨){_POST_PARTICLE}")
+_POST_PARTICLE = (
+    r"(?=(?:입니다|이다|에게는|한테는|에게서|한테서|에서는|에서|께서는|께서도|께서|"
+    r"에게|한테|이랑|으로|께도|께|은|는|이|가|을|를|의|과|와|도|만|랑|로)?(?![가-힣]))"
+)
+_LINE_HANGUL_PREFIX_RE = re.compile(rf"[가-힣]+{HSPACE}+$")
+_COMMA_PROSE_RE = re.compile(rf"{HSPACE}+(?!{_HONORIFIC_WORDS}{_POST_PARTICLE})[가-힣]")
+_LABEL_SUFFIX_RE = re.compile(
+    r"(?:입니다|이다|께서는|께서|에게는|에게|한테|(?:님|씨)(?:께서는|께서|에게|의|이|가|은|는|께|과|와|도|만)?)$"
+)
+
+LABEL_RE = re.compile(
+    rf"(?<![가-힣])(?:이름|성명|성함|작성자|담당자|발표자|대표자|수신인|발신인|신청자|참석자)"
+    rf"(?:{HSPACE}*[:：]{HSPACE}*|{HSPACE}+-{HSPACE}+)"
+    rf"([가-힣]{{{MIN_NAME_LEN},{MAX_LABEL_TOKEN_LEN}}}(?!{HSPACE}*[:：])"
+    rf"(?:{HSPACE}*,{HSPACE}*[가-힣]{{{MIN_NAME_LEN},{MAX_LABEL_TOKEN_LEN}}}(?!{HSPACE}*[:：]))*)(?![가-힣])"
+)
+TOKEN_RE = re.compile(rf"[가-힣]{{{MIN_NAME_LEN},{MAX_LABEL_TOKEN_LEN}}}")
+HONORIFIC_SPACED_RE = re.compile(
+    rf"(?<![가-힣])([가-힣]{{{MIN_NAME_LEN},{MAX_LABEL_NAME_LEN}}}){HSPACE}+님{_POST_PARTICLE}"
+)
 HONORIFIC_TITLE_RE = re.compile(
-    rf"(?<![가-힣])([가-힣]{{2,4}})[ \t]*"
-    r"(?:교수님|연구원님|팀장님|대리님|과장님|학우님|박사님|"
-    rf"연구원|교수|학우|학생|팀장|대리|과장|사원|씨|님){_POST_PARTICLE}"
+    rf"(?<![가-힣])([가-힣]{{{MIN_KOR_NAME_LEN},{MAX_KOR_NAME_LEN}}}){HSPACE}*(?:{_HONORIFIC_WORDS}){_POST_PARTICLE}"
 )
 
 
 def _is_korean_name(cand: str) -> bool:
-    if cand in HONORIFIC_STOPWORDS or cand.endswith(("교수", "팀장", "대리", "과장", "차장", "부장", "사원", "선생")):
+    if cand in HONORIFIC_STOPWORDS or cand.endswith((*ORG_ROLE_SUFFIXES, *TITLE_ENDINGS)):
         return False
-    if len(cand) in (3, 4) and cand[:2] in COMPOUND_SURNAMES:
+    if len(cand) in (MIN_KOR_NAME_LEN, MAX_KOR_NAME_LEN) and cand[:2] in COMPOUND_SURNAMES:
         return True
-    return len(cand) in (2, 3) and cand[0] in KOREAN_SURNAMES
+    return len(cand) == MIN_KOR_NAME_LEN and cand[0] in KOREAN_SURNAMES
+
+
+def _clean_label_token(end: int, val: str) -> tuple[int, str]:
+    stripped = _LABEL_SUFFIX_RE.sub("", val)
+    if len(stripped) >= MIN_NAME_LEN and stripped != val:
+        return end - (len(val) - len(stripped)), stripped
+    if val[-1] in "은는이가을를의과와도만께" and _is_korean_name(val[:-1]):
+        return end - 1, val[:-1]
+    return end, val
 
 
 def _detect_label_names(text: str) -> list[PiiMatch]:
     results: list[PiiMatch] = []
     for m in LABEL_RE.finditer(text):
+        if _LINE_HANGUL_PREFIX_RE.search(text[: m.start()]):
+            continue
         base = m.start(1)
-        for sub in TOKEN_RE.finditer(m.group(1)):
-            start, end, val = base + sub.start(), base + sub.end(), sub.group(0)
-            if len(val) >= 5 and val.endswith("입니다"):
-                end, val = end - 3, val[:-3]
-            if len(val) >= 3 and val[-1] in ("님", "씨") and _is_korean_name(val[:-1]):
-                end, val = end - 1, val[:-1]
-            if val not in LABEL_STOPWORDS and val not in HONORIFIC_STOPWORDS:
-                results.append(PiiMatch(start, end, PiiCategory.NAME, val))
+        for idx, sub in enumerate(TOKEN_RE.finditer(m.group(1))):
+            raw_start, raw_end = base + sub.start(), base + sub.end()
+            if idx > 0 and _COMMA_PROSE_RE.match(text[raw_end:]):
+                break
+            end, val = _clean_label_token(raw_end, sub.group(0))
+            if (
+                MIN_NAME_LEN <= len(val) <= MAX_LABEL_NAME_LEN
+                and val not in LABEL_STOPWORDS | HONORIFIC_STOPWORDS
+                and not val.endswith(ORG_ROLE_SUFFIXES)
+            ):
+                results.append(PiiMatch(raw_start, end, PiiCategory.NAME, val))
     return results
 
 
@@ -63,12 +96,11 @@ def _detect_honorific_names(text: str) -> list[PiiMatch]:
     results: list[PiiMatch] = []
     for m in HONORIFIC_SPACED_RE.finditer(text):
         cand = m.group(1)
-        if cand not in HONORIFIC_STOPWORDS and cand not in LABEL_STOPWORDS:
+        if cand not in HONORIFIC_STOPWORDS | LABEL_STOPWORDS and not cand.endswith(SPACED_NIM_BAD_SUFFIXES):
             results.append(PiiMatch(m.start(1), m.end(1), PiiCategory.NAME, cand))
     for m in HONORIFIC_TITLE_RE.finditer(text):
-        cand = m.group(1)
-        if _is_korean_name(cand):
-            results.append(PiiMatch(m.start(1), m.end(1), PiiCategory.NAME, cand))
+        if _is_korean_name(m.group(1)):
+            results.append(PiiMatch(m.start(1), m.end(1), PiiCategory.NAME, m.group(1)))
     return results
 
 
