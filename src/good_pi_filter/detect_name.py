@@ -19,12 +19,9 @@ TITLE_ENDINGS = ("교수", "팀장", "대리", "과장", "차장", "부장", "�
 
 LABEL_STOPWORDS = frozenset({"미정", "없음", "익명", "해당없음", "공란", "미기재", "비공개", "테스트", "모두", "전원"})
 TABLE_HEADERS = frozenset({"이름", "성명", "성함", "작성자", "담당자", "대표자", "발표자"})
-_HSPACE_CHARS = " \t\u00a0\u3000"
-_SEP_CELL_RE = re.compile(r":?-+:?")
-_CELL_NAMES_RE = re.compile(
-    rf"[가-힣]{{{MIN_NAME_LEN},{MAX_LABEL_NAME_LEN}}}"
-    rf"(?:{HSPACE}*,{HSPACE}*[가-힣]{{{MIN_NAME_LEN},{MAX_LABEL_NAME_LEN}}})*"
-)
+_HSPACE_CHARS, _SEP_CELL_RE = " \t\u00a0\u3000", re.compile(r":?-+:?")
+_FENCE_OPEN_RE, _UNESCAPED_PIPE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})"), re.compile(r"(?<!\\)\|")
+_CELL_NAMES_RE = re.compile(rf"[가-힣]{{{MIN_NAME_LEN},{MAX_LABEL_TOKEN_LEN}}}(?:{HSPACE}*,{HSPACE}*[가-힣]{{{MIN_NAME_LEN},{MAX_LABEL_TOKEN_LEN}}})*")
 HONORIFIC_STOPWORDS = frozenset({
     "선생", "부모", "학부모", "사장", "하나", "부처", "고객", "회원", "사용자", "담당자", "작성자",
     "발표자", "대표자", "관리자", "지원자", "신청자", "관계자", "참가자", "참석자", "소비자",
@@ -38,8 +35,8 @@ _HONORIFIC_WORDS = (
     r"연구원|교수|박사|학우|학생|팀장|대리|과장|차장|부장|이사|주임|사원|씨|님"
 )
 _POST_PARTICLE = (
-    r"(?=(?:입니다|이다|에게는|한테는|에게서|한테서|에서는|에서|께서는|께서도|께서|"
-    r"에게|한테|이랑|으로|께도|께|은|는|이|가|을|를|의|과|와|도|만|랑|로)?(?![가-힣]))"
+    r"(?=(?:입니다|이다|에게는|한테는|에게서|한테서|에서는|에서|께서는|께서도|께서|하고|처럼|보다|부터|까지|마저|조차|"
+    r"에게|한테|이랑|으로|께도|께|은|는|이|가|을|를|의|과|와|도|만|랑|로|네)?(?![가-힣]))"
 )
 _LINE_HANGUL_PREFIX_RE = re.compile(rf"[가-힣]+{HSPACE}+$")
 _COMMA_PROSE_RE = re.compile(rf"{HSPACE}+(?!{_HONORIFIC_WORDS}{_POST_PARTICLE})[가-힣]")
@@ -112,88 +109,79 @@ def _detect_honorific_names(text: str) -> list[PiiMatch]:
 
 
 def _split_table_cells(line: str, line_start: int) -> list[tuple[int, str]]:
-    raw: list[tuple[int, str]] = []
-    offset = 0
-    for part in line.split("|"):
-        raw.append((offset, part))
-        offset += len(part) + 1
+    cuts = [-1, *(m.start() for m in _UNESCAPED_PIPE_RE.finditer(line)), len(line)]
+    raw = [(cuts[i] + 1, line[cuts[i] + 1 : cuts[i + 1]]) for i in range(len(cuts) - 1)]
     if line.lstrip(_HSPACE_CHARS).startswith("|"):
         raw = raw[1:]
-    if line.rstrip(_HSPACE_CHARS).endswith("|") and raw:
+    if raw and not line[raw[-1][0] :].strip(_HSPACE_CHARS) and len(cuts) > 2:
         raw = raw[:-1]
-    cells: list[tuple[int, str]] = []
-    for c_start, part in raw:
-        stripped = part.strip(_HSPACE_CHARS)
-        lead = len(part) - len(part.lstrip(_HSPACE_CHARS))
-        cells.append((line_start + c_start + lead, stripped))
-    return cells
+    return [(line_start + cs + len(p) - len(p.lstrip(_HSPACE_CHARS)), p.strip(_HSPACE_CHARS)) for cs, p in raw]
 
 
 def _detect_markdown_table_names(text: str) -> list[PiiMatch]:
-    results: list[PiiMatch] = []
-    pending_cols: set[int] = set()
-    active_cols: set[int] = set()
-    in_fence = False
-    for lm in re.finditer(r"[^\r\n]+", text):
-        line = lm.group(0)
-        if line.lstrip().startswith(("```", "~~~")):
-            in_fence = not in_fence
+    results, pending_cols, active_cols, pending_len = [], set(), set(), 0
+    fence, offset = None, 0
+    for raw_line in text.splitlines(keepends=True):
+        line, line_start = raw_line.rstrip("\r\n"), offset
+        offset += len(raw_line)
+        if fence is not None:
+            if re.match(rf"^[ \t]{{0,3}}{fence[0]}{{{fence[1]},}}[ \t]*$", line):
+                fence = None
+            continue
+        if fm := _FENCE_OPEN_RE.match(line):
+            fence, pending_cols, active_cols = (fm.group(1)[0], len(fm.group(1))), set(), set()
+            continue
+        if not _UNESCAPED_PIPE_RE.search(line):
             pending_cols, active_cols = set(), set()
             continue
-        if in_fence or "|" not in line:
-            pending_cols, active_cols = set(), set()
-            continue
-        cells = _split_table_cells(line, lm.start())
+        cells = _split_table_cells(line, line_start)
         is_sep = bool(cells) and all(_SEP_CELL_RE.fullmatch(val) for _, val in cells)
         if pending_cols:
-            if is_sep:
+            if is_sep and len(cells) == pending_len:
                 active_cols, pending_cols = pending_cols, set()
                 continue
             pending_cols = set()
         if active_cols:
             if is_sep:
                 continue
-            for idx in active_cols:
-                if idx < len(cells):
-                    val_start, stripped = cells[idx]
-                    if _CELL_NAMES_RE.fullmatch(stripped):
-                        for sub in TOKEN_RE.finditer(stripped):
-                            val = sub.group(0)
-                            if val not in LABEL_STOPWORDS | HONORIFIC_STOPWORDS and not val.endswith(ORG_ROLE_SUFFIXES):
-                                results.append(PiiMatch(val_start + sub.start(), val_start + sub.end(), PiiCategory.NAME, val))
-        else:
-            cols = {i for i, (_, val) in enumerate(cells) if val in TABLE_HEADERS}
-            if cols:
-                pending_cols = cols
+            for idx in (i for i in active_cols if i < len(cells) and _CELL_NAMES_RE.fullmatch(cells[i][1])):
+                val_start, stripped = cells[idx]
+                for sub in TOKEN_RE.finditer(stripped):
+                    end, val = _clean_label_token(val_start + sub.end(), sub.group(0))
+                    if MIN_NAME_LEN <= len(val) <= MAX_LABEL_NAME_LEN and val not in LABEL_STOPWORDS | HONORIFIC_STOPWORDS and not val.endswith(ORG_ROLE_SUFFIXES):
+                        results.append(PiiMatch(val_start + sub.start(), end, PiiCategory.NAME, val))
+        elif cols := {i for i, (_, val) in enumerate(cells) if val in TABLE_HEADERS}:
+            pending_cols, pending_len = cols, len(cells)
     return results
 
 
 def _deduplicate_spans(matches: list[PiiMatch]) -> list[PiiMatch]:
-    ordered = sorted(matches, key=lambda m: (m.start, -(m.end - m.start)))
-    resolved: list[PiiMatch] = []
-    for match in ordered:
-        if not resolved or match.start >= resolved[-1].end:
-            resolved.append(match)
-    return resolved
+    ordered = sorted(matches, key=lambda m: (0 if m.category != PiiCategory.NAME else 1, -(m.end - m.start), m.start))
+    accepted: list[PiiMatch] = []
+    for m in ordered:
+        if not any(m.start < a.end and a.start < m.end for a in accepted):
+            accepted.append(m)
+    return sorted(accepted, key=lambda m: m.start)
+
+
+def _custom_pattern(target: str) -> re.Pattern[str]:
+    esc = re.escape(target)
+    if re.fullmatch(r"[A-Za-z]+", target):
+        return re.compile(rf"(?<![A-Za-z]){esc}(?![A-Za-z])")
+    if re.fullmatch(r"[가-힣]+", target):
+        return re.compile(rf"(?<![가-힣]){esc}(?=(?:{_HONORIFIC_WORDS}|야|아)?{_POST_PARTICLE[3:-1]})")
+    return re.compile(esc)
 
 
 def _apply_custom_and_whitelist(text: str, pool: list[PiiMatch], config: FilterConfig) -> list[PiiMatch]:
-    custom = [
-        PiiMatch(m.start(), m.end(), PiiCategory.NAME, m.group(0))
-        for target in config.custom_targets
-        if target
-        for m in re.finditer(re.escape(target), text)
-    ]
+    custom = [PiiMatch(m.start(), m.end(), PiiCategory.NAME, m.group(0)) for t in config.custom_targets if t for m in _custom_pattern(t).finditer(text)]
     combined = [*pool, *custom]
     wl_targets = [w for w in config.whitelist if w]
     if not wl_targets:
         return combined
     wl_set = set(wl_targets)
     wl_spans = [(m.start(), m.end()) for w in wl_targets for m in re.finditer(re.escape(w), text)]
-    return [
-        m for m in combined
-        if m.value not in wl_set and not any(m.start < we and m.end > ws for ws, we in wl_spans)
-    ]
+    return [m for m in combined if m.value not in wl_set and not any(m.start < we and m.end > ws for ws, we in wl_spans)]
 
 
 def detect_names(text: str) -> list[PiiMatch]:

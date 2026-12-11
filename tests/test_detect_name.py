@@ -62,37 +62,37 @@ def test_detect_names_invalid_type(bad):
 def test_detect_markdown_table_fallthrough_and_code_fence():
     text = (
         "옵션: 이름 | 이메일 중 선택\n"
-        "| 이름 | 부서 |\n"
+        "| 메모 | 이름 |\n"
         "| - | :---: |\n"
-        "| 아미에르, 홍길동 | 개발팀 |\n"
-        "| 영업팀 | 기획팀 |\n"
-        "```md\n| 이름 | 비고 |\n| --- | --- |\n| 박지성 | 무시 |\n```\n"
+        "| A \\| B | 아미에르님, 홍길동 |\n"
+        "| 비고 | 영업팀 |\n\n"
+        "사과 | 바나나\n"
+        "```md\n~~~\n| 이름 | 비고 |\n| --- | --- |\n| 박지성 | 무시 |\n```\n"
     )
     res = detect_names(text)
     assert [m.value for m in res] == ["아미에르", "홍길동"]
     assert all(text[m.start : m.end] == m.value and m.category == PiiCategory.NAME for m in res)
 
 
-def test_resolve_custom_targets_and_whitelist_overlap():
-    text = "아미에르가 쓴 홍길동전, 작성자: 홍길동"
-    cfg = FilterConfig(custom_targets=["", "아미에르"], whitelist=["홍길동전"])
+def test_resolve_custom_targets_boundaries_and_whitelist():
+    text = "아미에르가 쓴 홍길동전, 유진투자증권과 미철수, 철수야, John과 Johnson, 작성자: 홍길동"
+    cfg = FilterConfig(custom_targets=["", "아미에르", "유진", "철수", "John"], whitelist=["홍길동전"])
     res = detect_names_and_resolve(text, config=cfg)
-    assert [(m.value, m.start) for m in res] == [("아미에르", 0), ("홍길동", text.rindex("홍길동"))]
+    assert [m.value for m in res] == ["아미에르", "철수", "John", "홍길동"]
     assert [m.value for m in detect_names_and_resolve("작성자: 홍길동", config=FilterConfig(whitelist=[""]))] == ["홍길동"]
 
 
-def test_resolve_deduplicates_typed_and_overlapping_spans():
-    text = "a01012345678@gmail.com / 남궁민수 팀장"
+def test_resolve_deduplicates_typed_and_partial_overlaps():
+    text = "번호010-1234-5678 / a01012345678@gmail.com / 남궁민수 팀장"
     incoming = [
-        PiiMatch(0, 22, PiiCategory.EMAIL, "a01012345678@gmail.com"),
-        PiiMatch(1, 12, PiiCategory.PHONE, "01012345678"),
-        PiiMatch(25, 28, PiiCategory.NAME, "남궁민"),
+        PiiMatch(0, 4, PiiCategory.NAME, "번호01"),
+        PiiMatch(2, 15, PiiCategory.PHONE, "010-1234-5678"),
+        PiiMatch(18, 40, PiiCategory.EMAIL, "a01012345678@gmail.com"),
+        PiiMatch(19, 30, PiiCategory.PHONE, "01012345678"),
+        PiiMatch(43, 46, PiiCategory.NAME, "남궁민"),
     ]
     res = detect_names_and_resolve(text, matches=incoming)
-    assert [(m.category, m.value) for m in res] == [
-        (PiiCategory.EMAIL, "a01012345678@gmail.com"),
-        (PiiCategory.NAME, "남궁민수"),
-    ]
+    assert [(m.category, m.value) for m in res] == [(PiiCategory.PHONE, "010-1234-5678"), (PiiCategory.EMAIL, "a01012345678@gmail.com"), (PiiCategory.NAME, "남궁민수")]
 
 
 def test_detect_names_and_resolve_invalid_args():
