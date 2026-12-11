@@ -31,23 +31,23 @@ def find_all():
 def test_modes(mode, expected):
     matches = find_all()[::-1]  # 입력 순서와 무관해야 함
     assert mask(TEXT, matches, FilterConfig(mode=mode)) == expected
-    custom = FilterConfig(replacements={"NAME": "<이름>"})
-    assert mask(TEXT, matches, custom).startswith("<이름> ")
+
+
+def test_custom_replacement():
+    config = FilterConfig(replacements={"NAME": "<이름>"})
+    assert mask("홍길동", [make("홍길동", 0, 3)], config) == "<이름>"
 
 
 def test_pseudonym_order_and_overlap():
     text = "김철수, 이영희, 김철수"
-    matches = [make(text, s, s + 3) for s in (10, 0, 5)]
-    matches.append(make(text, 1, 3))
-    result = mask(text, matches, FilterConfig(mode="pseudonym"))
-    assert result == "[이름_A], [이름_B], [이름_A]"
+    matches = [make(text, s, s + 3) for s in (10, 0, 5)] + [make(text, 1, 3)]
+    assert mask(text, matches, FilterConfig(mode="pseudonym")) == "[이름_A], [이름_B], [이름_A]"
 
 
 @pytest.mark.parametrize("category, value", [("PHONE", "123-4567"), ("ACCOUNT", "1234"),
                                              ("RRN", "900101")])
 def test_short_values(category, value):
-    match = make(value, 0, len(value), category)
-    result = mask(value, [match], FilterConfig(mode="asterisk"))
+    result = mask(value, [make(value, 0, len(value), category)], FilterConfig(mode="asterisk"))
     assert not any(c.isdigit() for c in result)
 
 
