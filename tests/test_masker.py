@@ -31,11 +31,8 @@ def find_all():
 def test_modes(mode, expected):
     matches = find_all()[::-1]  # 입력 순서와 무관해야 함
     assert mask(TEXT, matches, FilterConfig(mode=mode)) == expected
-
-
-def test_custom_replacement():
-    config = FilterConfig(replacements={"NAME": "<이름>"})
-    assert mask("홍길동", [make("홍길동", 0, 3)], config) == "<이름>"
+    custom = FilterConfig(replacements={"NAME": "<이름>"})
+    assert mask(TEXT, matches, custom).startswith("<이름> ")
 
 
 def test_pseudonym_order_and_overlap():
@@ -46,9 +43,22 @@ def test_pseudonym_order_and_overlap():
     assert result == "[이름_A], [이름_B], [이름_A]"
 
 
-@pytest.mark.parametrize("match", [
-    PiiMatch(0, 9, "NAME", "abc"), PiiMatch(0, 1, "NAME", "z"),
-])
+@pytest.mark.parametrize("category, value", [("PHONE", "123-4567"), ("ACCOUNT", "1234"),
+                                             ("RRN", "900101")])
+def test_short_values(category, value):
+    match = make(value, 0, len(value), category)
+    result = mask(value, [match], FilterConfig(mode="asterisk"))
+    assert not any(c.isdigit() for c in result)
+
+
+def test_partial_overlap():
+    text = "010-1234-5678 홍길동"
+    matches = [make(text, 0, 13, "PHONE"), make(text, 9, len(text))]
+    result = mask(text, matches, FilterConfig(mode="asterisk"))
+    assert "홍길동" not in result and "1234" not in result
+
+
+@pytest.mark.parametrize("match", [PiiMatch(0, 9, "NAME", "abc"), PiiMatch(0, 1, "NAME", "z")])
 def test_invalid(match):
     with pytest.raises(ValueError):
         mask("abc", [match], FilterConfig())
