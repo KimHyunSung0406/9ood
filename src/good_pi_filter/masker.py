@@ -126,7 +126,3 @@ def mask(text: str, matches: list[PiiMatch], config: FilterConfig) -> str:
         new = _pseudonyms(text, spans)
     else:
         new = [""] * len(spans)
-    # 뒤에서부터 바꿔야 앞쪽 위치가 밀리지 않는다.
-    for (start, end, _), repl in reversed(list(zip(spans, new))):
-        text = text[:start] + repl + text[end:]
-    return text
