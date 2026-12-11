@@ -8,10 +8,10 @@ from good_pi_filter.models import PiiCategory, PiiMatch
 
 # 주민등록번호: 생년월일 6자리(월 01~12, 일 01~31) - 뒷자리 첫 숫자 [1-4] + 6자리
 _RRN_PATTERN = re.compile(
-    r"(?<!\d)"
+    r"(?<![\d-])"
     r"\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])"
     r"-[1-4]\d{6}"
-    r"(?!\d)"
+    r"(?![\d-])"
 )
 
 # 계좌번호 문맥 키워드. '우리', '하나' 같은 일반 단어와 혼동되지 않도록
@@ -33,11 +33,10 @@ _KEYWORD_REGEX = "|".join(
 # 키워드 뒤 15자 이내(숫자·개행·마침표·쉼표·세미콜론 제외)에 나오는 계좌 숫자열.
 #  - 하이픈형: 2~6자리 + (-2~8자리) 1~3회
 #  - 연속형: 10~14자리
-# 휴대전화 형식(01X-XXXX-XXXX)은 제외한다.
+# 날짜·전화번호 등은 _is_account_digits()의 자릿수 검증으로 제외한다.
 _ACCOUNT_PATTERN = re.compile(
     rf"(?:{_KEYWORD_REGEX})[^\d\n.,;]{{0,15}}"
-    r"(?P<num>(?!01[016789]-\d{3,4}-\d{4})"
-    r"\d{2,6}(?:-\d{2,8}){1,3}|\d{10,14})"
+    r"(?P<num>\d{2,6}(?:-\d{2,8}){1,3}|\d{10,14})"
     r"(?!\d)"
 )
 
@@ -55,11 +54,20 @@ def _detect_rrn(text: str) -> list[PiiMatch]:
     ]
 
 
+def _is_account_digits(number: str) -> bool:
+    """하이픈 제거 후 10~16자리이고 휴대전화(01X, 10~11자리)가 아니면 True."""
+    digits = number.replace("-", "")
+    if re.match(r"01[016789]", digits) and len(digits) <= 11:
+        return False
+    return 10 <= len(digits) <= 16
+
+
 def _detect_account(text: str) -> list[PiiMatch]:
     # 위치는 키워드가 아니라 숫자열(num 그룹)만 가리킨다.
     return [
         _to_match(text, m.start("num"), m.end("num"), PiiCategory.ACCOUNT)
         for m in _ACCOUNT_PATTERN.finditer(text)
+        if _is_account_digits(m.group("num"))
     ]
 
 
@@ -68,7 +76,8 @@ def detect_finance(text: str) -> list[PiiMatch]:
 
     주민등록번호는 ``YYMMDD-NXXXXXX``(N은 1~4, 월·일 범위 검증, 체크섬 미검증)
     형식만 탐지한다. 계좌번호는 은행명·``계좌`` 등 문맥 키워드 바로 뒤에 오는
-    숫자열만 탐지하므로 일반 숫자나 전화번호는 걸러진다. 두 유형의 위치가
+    숫자열(하이픈 제외 10~16자리, 휴대전화 번호 제외)만 탐지하므로
+    일반 숫자, 날짜, 전화번호는 걸러진다. 두 유형의 위치가
     겹치면 주민등록번호를 우선한다.
 
     Args:
