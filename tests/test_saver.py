@@ -1,13 +1,31 @@
 """Unit tests for good_pi_filter.saver."""
 
+from pathlib import Path
+
 import pytest
 
 from good_pi_filter import summarize_changes as core_summarize_changes
 from good_pi_filter.models import PiiMatch
-from good_pi_filter.saver import save_anonymized_text, summarize_changes
+from good_pi_filter.saver import make_output_path, save_anonymized_text, summarize_changes
 
 ORIGINAL = "작성자: 홍길동\n이메일: test@example.com\n연락처: 010-1234-5678"
 ANONYMIZED = "작성자: [이름]\n이메일: [이메일]\n연락처: [전화번호]"
+
+
+# normal: default output path keeps the folder and the extension
+@pytest.mark.parametrize(
+    "input_path, expected_name",
+    [
+        ("memo.txt", "memo_anonymized.txt"),
+        ("docs/report.md", "report_anonymized.md"),
+        ("data/list.csv", "list_anonymized.csv"),
+    ],
+)
+def test_make_output_path_keeps_extension(input_path, expected_name):
+    output = make_output_path(input_path)
+
+    assert output.name == expected_name
+    assert output.parent == Path(input_path).parent
 
 
 # normal: new file is created and the original file is unchanged

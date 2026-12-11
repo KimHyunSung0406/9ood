@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from good_pi_filter.models import PiiMatch
+from good_pi_filter.models import PiiCategory, PiiMatch
 
 
 def make_output_path(input_path):
@@ -84,13 +84,9 @@ def summarize_changes(matches):
         >>> summarize_changes([PiiMatch(0, 16, "EMAIL", "test@example.com")])
         {'NAME': 0, 'EMAIL': 1, 'PHONE': 0, 'RRN': 0, 'ACCOUNT': 0}
     """
-    result = {
-        "NAME": 0,
-        "EMAIL": 0,
-        "PHONE": 0,
-        "RRN": 0,
-        "ACCOUNT": 0,
-    }
+    # PiiCategory에 있는 유형을 모두 0으로 시작한다
+    # (새 유형이 models.py에 추가되면 여기도 자동으로 따라간다)
+    result = {category.value: 0 for category in PiiCategory}
 
     for match in matches:
         if not isinstance(match, PiiMatch):
