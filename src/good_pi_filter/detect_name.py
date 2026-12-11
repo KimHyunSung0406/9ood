@@ -2,7 +2,7 @@
 
 import re
 
-from good_pi_filter.models import PiiCategory, PiiMatch
+from good_pi_filter.models import FilterConfig, PiiCategory, PiiMatch
 
 MIN_NAME_LEN, MAX_LABEL_NAME_LEN, MAX_LABEL_TOKEN_LEN = 2, 6, 9
 MIN_KOR_NAME_LEN, MAX_KOR_NAME_LEN = 3, 4
@@ -18,6 +18,13 @@ SPACED_NIM_BAD_SUFFIXES = (*ORG_ROLE_SUFFIXES, "자", "원", "생", "객", "모"
 TITLE_ENDINGS = ("교수", "팀장", "대리", "과장", "차장", "부장", "주임", "이사", "사원", "선생")
 
 LABEL_STOPWORDS = frozenset({"미정", "없음", "익명", "해당없음", "공란", "미기재", "비공개", "테스트", "모두", "전원"})
+TABLE_HEADERS = frozenset({"이름", "성명", "성함", "작성자", "담당자", "대표자", "발표자"})
+_HSPACE_CHARS = " \t\u00a0\u3000"
+_SEP_CELL_RE = re.compile(r":?-+:?")
+_CELL_NAMES_RE = re.compile(
+    rf"[가-힣]{{{MIN_NAME_LEN},{MAX_LABEL_NAME_LEN}}}"
+    rf"(?:{HSPACE}*,{HSPACE}*[가-힣]{{{MIN_NAME_LEN},{MAX_LABEL_NAME_LEN}}})*"
+)
 HONORIFIC_STOPWORDS = frozenset({
     "선생", "부모", "학부모", "사장", "하나", "부처", "고객", "회원", "사용자", "담당자", "작성자",
     "발표자", "대표자", "관리자", "지원자", "신청자", "관계자", "참가자", "참석자", "소비자",
@@ -104,8 +111,93 @@ def _detect_honorific_names(text: str) -> list[PiiMatch]:
     return results
 
 
+def _split_table_cells(line: str, line_start: int) -> list[tuple[int, str]]:
+    raw: list[tuple[int, str]] = []
+    offset = 0
+    for part in line.split("|"):
+        raw.append((offset, part))
+        offset += len(part) + 1
+    if line.lstrip(_HSPACE_CHARS).startswith("|"):
+        raw = raw[1:]
+    if line.rstrip(_HSPACE_CHARS).endswith("|") and raw:
+        raw = raw[:-1]
+    cells: list[tuple[int, str]] = []
+    for c_start, part in raw:
+        stripped = part.strip(_HSPACE_CHARS)
+        lead = len(part) - len(part.lstrip(_HSPACE_CHARS))
+        cells.append((line_start + c_start + lead, stripped))
+    return cells
+
+
+def _detect_markdown_table_names(text: str) -> list[PiiMatch]:
+    results: list[PiiMatch] = []
+    pending_cols: set[int] = set()
+    active_cols: set[int] = set()
+    in_fence = False
+    for lm in re.finditer(r"[^\r\n]+", text):
+        line = lm.group(0)
+        if line.lstrip().startswith(("```", "~~~")):
+            in_fence = not in_fence
+            pending_cols, active_cols = set(), set()
+            continue
+        if in_fence or "|" not in line:
+            pending_cols, active_cols = set(), set()
+            continue
+        cells = _split_table_cells(line, lm.start())
+        is_sep = bool(cells) and all(_SEP_CELL_RE.fullmatch(val) for _, val in cells)
+        if pending_cols:
+            if is_sep:
+                active_cols, pending_cols = pending_cols, set()
+                continue
+            pending_cols = set()
+        if active_cols:
+            if is_sep:
+                continue
+            for idx in active_cols:
+                if idx < len(cells):
+                    val_start, stripped = cells[idx]
+                    if _CELL_NAMES_RE.fullmatch(stripped):
+                        for sub in TOKEN_RE.finditer(stripped):
+                            val = sub.group(0)
+                            if val not in LABEL_STOPWORDS | HONORIFIC_STOPWORDS and not val.endswith(ORG_ROLE_SUFFIXES):
+                                results.append(PiiMatch(val_start + sub.start(), val_start + sub.end(), PiiCategory.NAME, val))
+        else:
+            cols = {i for i, (_, val) in enumerate(cells) if val in TABLE_HEADERS}
+            if cols:
+                pending_cols = cols
+    return results
+
+
+def _deduplicate_spans(matches: list[PiiMatch]) -> list[PiiMatch]:
+    ordered = sorted(matches, key=lambda m: (m.start, -(m.end - m.start)))
+    resolved: list[PiiMatch] = []
+    for match in ordered:
+        if not resolved or match.start >= resolved[-1].end:
+            resolved.append(match)
+    return resolved
+
+
+def _apply_custom_and_whitelist(text: str, pool: list[PiiMatch], config: FilterConfig) -> list[PiiMatch]:
+    custom = [
+        PiiMatch(m.start(), m.end(), PiiCategory.NAME, m.group(0))
+        for target in config.custom_targets
+        if target
+        for m in re.finditer(re.escape(target), text)
+    ]
+    combined = [*pool, *custom]
+    wl_targets = [w for w in config.whitelist if w]
+    if not wl_targets:
+        return combined
+    wl_set = set(wl_targets)
+    wl_spans = [(m.start(), m.end()) for w in wl_targets for m in re.finditer(re.escape(w), text)]
+    return [
+        m for m in combined
+        if m.value not in wl_set and not any(m.start < we and m.end > ws for ws, we in wl_spans)
+    ]
+
+
 def detect_names(text: str) -> list[PiiMatch]:
-    """라벨 및 호칭 단서를 바탕으로 텍스트에서 이름을 탐지한다.
+    """라벨, 호칭 및 마크다운 표 단서를 바탕으로 텍스트에서 이름을 탐지한다.
 
     Args:
         text (str): 탐지할 문서 텍스트.
@@ -122,10 +214,42 @@ def detect_names(text: str) -> list[PiiMatch]:
     """
     if not isinstance(text, str):
         raise TypeError("text must be a str")
-    candidates = _detect_label_names(text) + _detect_honorific_names(text)
-    candidates.sort(key=lambda m: (m.start, -(m.end - m.start)))
-    resolved: list[PiiMatch] = []
-    for match in candidates:
-        if not resolved or match.start >= resolved[-1].end:
-            resolved.append(match)
-    return resolved
+    return _deduplicate_spans(
+        _detect_label_names(text) + _detect_honorific_names(text) + _detect_markdown_table_names(text)
+    )
+
+
+def detect_names_and_resolve(
+    text: str,
+    matches: list[PiiMatch] | None = None,
+    config: FilterConfig | None = None,
+) -> list[PiiMatch]:
+    """이름 탐지 결과를 기존 탐지 목록과 합치고 사전 필터링 및 중복 구간을 정리한다.
+
+    Args:
+        text (str): 검사할 문서 텍스트.
+        matches (list[PiiMatch] | None): 정형 탐지기에서 넘어온 1차 탐지 목록.
+        config (FilterConfig | None): ``custom_targets``와 ``whitelist`` 설정 객체.
+
+    Returns:
+        list[PiiMatch]: 예외 단어가 제외되고 겹치는 구간이 정리된 최종 탐지 목록.
+
+    Raises:
+        TypeError: ``text``가 문자열이 아니거나 ``matches``/``config`` 타입이 잘못된 경우.
+
+    Examples:
+        >>> cfg = FilterConfig(custom_targets=["아미에르"], whitelist=["홍길동"])
+        >>> [m.value for m in detect_names_and_resolve("아미에르가 작성, 작성자: 홍길동", config=cfg)]
+        ['아미에르']
+    """
+    if not isinstance(text, str):
+        raise TypeError("text must be a str")
+    if config is not None and not isinstance(config, FilterConfig):
+        raise TypeError("config must be a FilterConfig or None")
+    base = list(matches) if matches is not None else []
+    if any(not isinstance(m, PiiMatch) for m in base):
+        raise TypeError("matches must contain only PiiMatch instances")
+    pool = [*base, *detect_names(text)]
+    if config is not None:
+        pool = _apply_custom_and_whitelist(text, pool, config)
+    return _deduplicate_spans(pool)
