@@ -3,6 +3,8 @@
 
 from pathlib import Path
 
+from good_pi_filter import saver
+
 SUPPORTED_EXTENSIONS = {".txt", ".md", ".csv"}
 
 
@@ -115,16 +117,20 @@ def anonymize_file(input_path, output_path, replacements):
 def summarize_changes(detections):
     """Count detected personal information by category.
 
+    The result never contains the detected personal information itself.
+
     Args:
-        detections (list[dict]): List of detected personal information.
+        detections (list[PiiMatch]): List of detected personal information.
 
     Returns:
-        dict: Number of detected items for each category.
+        dict[str, int]: Number of detected items for every category (0 if none).
+
+    Raises:
+        TypeError: If an item in `detections` is not a `PiiMatch`.
 
     Examples:
-        >>> summarize_changes([
-        ...     {"category": "email", "value": "test@example.com"}
-        ... ])
-        {'email': 1}
+        >>> from good_pi_filter.models import PiiMatch
+        >>> summarize_changes([PiiMatch(0, 16, "EMAIL", "test@example.com")])
+        {'NAME': 0, 'EMAIL': 1, 'PHONE': 0, 'RRN': 0, 'ACCOUNT': 0}
     """
-    raise NotImplementedError
+    return saver.summarize_changes(detections)
