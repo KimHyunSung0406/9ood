@@ -8,10 +8,11 @@ MIN_NAME_LEN, MAX_LABEL_NAME_LEN, MAX_LABEL_TOKEN_LEN = 2, 6, 9
 MIN_KOR_NAME_LEN, MAX_KOR_NAME_LEN = 3, 4
 HSPACE = r"[ \t\u00a0\u3000]"
 
-KOREAN_SURNAMES = frozenset(
+_SURNAME_CHARS = (
     "김이박최정강조윤장임한오서신권황안송전홍유고문양손배백허남심노하곽성차주우"
     "구나민진지엄채원천방공현함변염여추도소석선설마길연위표명기반왕금옥육인맹제모탁국어은편용"
 )
+KOREAN_SURNAMES = frozenset(_SURNAME_CHARS)
 COMPOUND_SURNAMES = frozenset({"남궁", "황보", "제갈", "선우", "독고", "사공", "서문", "동방"})
 ORG_ROLE_SUFFIXES = ("팀", "부", "과", "실", "센터", "장", "관")
 SPACED_NIM_BAD_SUFFIXES = (*ORG_ROLE_SUFFIXES, "자", "원", "생", "객", "모", "진")
@@ -19,6 +20,7 @@ TITLE_ENDINGS = ("교수", "팀장", "대리", "과장", "차장", "부장", "�
 
 LABEL_STOPWORDS = frozenset({"미정", "없음", "익명", "해당없음", "공란", "미기재", "비공개", "테스트", "모두", "전원"})
 TABLE_HEADERS = frozenset({"이름", "성명", "성함", "작성자", "담당자", "대표자", "발표자"})
+_CATEGORY_PRIORITY = {"RRN": 0, "EMAIL": 1, "ACCOUNT": 2, "PHONE": 3, "NAME": 4}
 _HSPACE_CHARS, _SEP_CELL_RE = " \t\u00a0\u3000", re.compile(r":?-+:?")
 _FENCE_OPEN_RE, _UNESCAPED_PIPE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})"), re.compile(r"(?<!\\)\|")
 _CELL_NAMES_RE = re.compile(rf"[가-힣]{{{MIN_NAME_LEN},{MAX_LABEL_TOKEN_LEN}}}(?:{HSPACE}*,{HSPACE}*[가-힣]{{{MIN_NAME_LEN},{MAX_LABEL_TOKEN_LEN}}})*")
@@ -148,20 +150,27 @@ def _detect_markdown_table_names(text: str) -> list[PiiMatch]:
                 val_start, stripped = cells[idx]
                 for sub in TOKEN_RE.finditer(stripped):
                     end, val = _clean_label_token(val_start + sub.end(), sub.group(0))
-                    if MIN_NAME_LEN <= len(val) <= MAX_LABEL_NAME_LEN and val not in LABEL_STOPWORDS | HONORIFIC_STOPWORDS and not val.endswith(ORG_ROLE_SUFFIXES):
+                    if MIN_NAME_LEN <= len(val) <= MAX_LABEL_NAME_LEN and val not in LABEL_STOPWORDS | HONORIFIC_STOPWORDS | TABLE_HEADERS and not val.endswith(ORG_ROLE_SUFFIXES):
                         results.append(PiiMatch(val_start + sub.start(), end, PiiCategory.NAME, val))
         elif cols := {i for i, (_, val) in enumerate(cells) if val in TABLE_HEADERS}:
             pending_cols, pending_len = cols, len(cells)
     return results
 
 
-def _deduplicate_spans(matches: list[PiiMatch]) -> list[PiiMatch]:
-    ordered = sorted(matches, key=lambda m: (0 if m.category != PiiCategory.NAME else 1, -(m.end - m.start), m.start))
-    accepted: list[PiiMatch] = []
-    for m in ordered:
-        if not any(m.start < a.end and a.start < m.end for a in accepted):
-            accepted.append(m)
-    return sorted(accepted, key=lambda m: m.start)
+def _deduplicate_spans(text: str, matches: list[PiiMatch]) -> list[PiiMatch]:
+    if not matches:
+        return []
+    ordered = sorted(matches, key=lambda m: (m.start, -(m.end - m.start), _CATEGORY_PRIORITY[m.category]))
+    merged = [ordered[0]]
+    for m in ordered[1:]:
+        prev = merged[-1]
+        if m.start < prev.end:
+            s, e = prev.start, max(prev.end, m.end)
+            cat = prev.category if _CATEGORY_PRIORITY[prev.category] <= _CATEGORY_PRIORITY[m.category] else m.category
+            merged[-1] = PiiMatch(s, e, cat, text[s:e])
+        else:
+            merged.append(m)
+    return merged
 
 
 def _custom_pattern(target: str) -> re.Pattern[str]:
@@ -181,7 +190,7 @@ def _apply_custom_and_whitelist(text: str, pool: list[PiiMatch], config: FilterC
         return combined
     wl_set = set(wl_targets)
     wl_spans = [(m.start(), m.end()) for w in wl_targets for m in re.finditer(re.escape(w), text)]
-    return [m for m in combined if m.value not in wl_set and not any(m.start < we and m.end > ws for ws, we in wl_spans)]
+    return [m for m in combined if m.value not in wl_set and not any(ws <= m.start and m.end <= we for ws, we in wl_spans)]
 
 
 def detect_names(text: str) -> list[PiiMatch]:
@@ -202,9 +211,7 @@ def detect_names(text: str) -> list[PiiMatch]:
     """
     if not isinstance(text, str):
         raise TypeError("text must be a str")
-    return _deduplicate_spans(
-        _detect_label_names(text) + _detect_honorific_names(text) + _detect_markdown_table_names(text)
-    )
+    return _deduplicate_spans(text, _detect_label_names(text) + _detect_honorific_names(text) + _detect_markdown_table_names(text))
 
 
 def detect_names_and_resolve(
@@ -212,7 +219,9 @@ def detect_names_and_resolve(
     matches: list[PiiMatch] | None = None,
     config: FilterConfig | None = None,
 ) -> list[PiiMatch]:
-    """이름 탐지 결과를 기존 탐지 목록과 합치고 사전 필터링 및 중복 구간을 정리한다.
+    """이름 탐지 결과를 기존 탐지 목록과 합치고 사전 필터링 및 중복 구간을 병합한다.
+
+    ``custom_targets``는 단어·조사 경계 기준으로 ``NAME``에 추가되며, 부분 겹침은 합집합 병합 시 정형 유형을 유지한다.
 
     Args:
         text (str): 검사할 문서 텍스트.
@@ -220,7 +229,7 @@ def detect_names_and_resolve(
         config (FilterConfig | None): ``custom_targets``와 ``whitelist`` 설정 객체.
 
     Returns:
-        list[PiiMatch]: 예외 단어가 제외되고 겹치는 구간이 정리된 최종 탐지 목록.
+        list[PiiMatch]: 예외 단어가 제외되고 겹치는 구간이 병합된 최종 탐지 목록.
 
     Raises:
         TypeError: ``text``가 문자열이 아니거나 ``matches``/``config`` 타입이 잘못된 경우.
@@ -240,4 +249,4 @@ def detect_names_and_resolve(
     pool = [*base, *detect_names(text)]
     if config is not None:
         pool = _apply_custom_and_whitelist(text, pool, config)
-    return _deduplicate_spans(pool)
+    return _deduplicate_spans(text, pool)

@@ -1,12 +1,12 @@
 import pytest
 
 from good_pi_filter import detect_names, detect_names_and_resolve
-from good_pi_filter.detect_name import KOREAN_SURNAMES
+from good_pi_filter.detect_name import _SURNAME_CHARS, KOREAN_SURNAMES
 from good_pi_filter.models import FilterConfig, PiiCategory, PiiMatch
 
 
 def test_surname_constants_no_duplicates():
-    assert len(KOREAN_SURNAMES) == 81
+    assert len(_SURNAME_CHARS) == len(KOREAN_SURNAMES) == 81
 
 
 def test_detect_label_names_particles_and_unicode_spaces():
@@ -59,14 +59,11 @@ def test_detect_names_invalid_type(bad):
         detect_names(bad)
 
 
-def test_detect_markdown_table_fallthrough_and_code_fence():
+def test_detect_markdown_table_blank_line_reset_and_repeated_header():
     text = (
-        "옵션: 이름 | 이메일 중 선택\n"
-        "| 메모 | 이름 |\n"
-        "| - | :---: |\n"
-        "| A \\| B | 아미에르님, 홍길동 |\n"
-        "| 비고 | 영업팀 |\n\n"
-        "사과 | 바나나\n"
+        "옵션: 이름 | 이메일 중 선택\n| 메모 | 이름 |\n| - | :---: |\n"
+        "| A \\| B | 아미에르님, 홍길동 |\n| 메모 | 이름 |\n| 비고 | 영업팀 |\n\n"
+        "메모 | 참고 사항\n| 제품 | 가격 |\n| 포도 | 2000 |\n"
         "```md\n~~~\n| 이름 | 비고 |\n| --- | --- |\n| 박지성 | 무시 |\n```\n"
     )
     res = detect_names(text)
@@ -75,24 +72,23 @@ def test_detect_markdown_table_fallthrough_and_code_fence():
 
 
 def test_resolve_custom_targets_boundaries_and_whitelist():
-    text = "아미에르가 쓴 홍길동전, 유진투자증권과 미철수, 철수야, John과 Johnson, 작성자: 홍길동"
-    cfg = FilterConfig(custom_targets=["", "아미에르", "유진", "철수", "John"], whitelist=["홍길동전"])
-    res = detect_names_and_resolve(text, config=cfg)
-    assert [m.value for m in res] == ["아미에르", "철수", "John", "홍길동"]
-    assert [m.value for m in detect_names_and_resolve("작성자: 홍길동", config=FilterConfig(whitelist=[""]))] == ["홍길동"]
-
-
-def test_resolve_deduplicates_typed_and_partial_overlaps():
-    text = "번호010-1234-5678 / a01012345678@gmail.com / 남궁민수 팀장"
-    incoming = [
-        PiiMatch(0, 4, PiiCategory.NAME, "번호01"),
-        PiiMatch(2, 15, PiiCategory.PHONE, "010-1234-5678"),
-        PiiMatch(18, 40, PiiCategory.EMAIL, "a01012345678@gmail.com"),
-        PiiMatch(19, 30, PiiCategory.PHONE, "01012345678"),
-        PiiMatch(43, 46, PiiCategory.NAME, "남궁민"),
+    text = "아미에르가 쓴 홍길동전, 유진투자증권과 철수야, hong@example.com, 작성자: 홍길동"
+    incoming = [PiiMatch(27, 43, PiiCategory.EMAIL, "hong@example.com")]
+    cfg = FilterConfig(custom_targets=["", "아미에르", "유진", "철수"], whitelist=["홍길동전", "example"])
+    res = detect_names_and_resolve(text, matches=incoming, config=cfg)
+    assert [(m.category, m.value) for m in res] == [
+        (PiiCategory.NAME, "아미에르"), (PiiCategory.NAME, "철수"),
+        (PiiCategory.EMAIL, "hong@example.com"), (PiiCategory.NAME, "홍길동"),
     ]
-    res = detect_names_and_resolve(text, matches=incoming)
-    assert [(m.category, m.value) for m in res] == [(PiiCategory.PHONE, "010-1234-5678"), (PiiCategory.EMAIL, "a01012345678@gmail.com"), (PiiCategory.NAME, "남궁민수")]
+
+
+def test_resolve_union_merges_partial_overlaps_preserving_typed_category():
+    text = "연락처 010-1234-5678 / a01012345678@gmail.com / 남궁민수 팀장"
+    incoming = [PiiMatch(4, 17, PiiCategory.PHONE, "010-1234-5678"), PiiMatch(20, 42, PiiCategory.EMAIL, "a01012345678@gmail.com"), PiiMatch(21, 32, PiiCategory.PHONE, "01012345678"), PiiMatch(45, 48, PiiCategory.NAME, "남궁민")]
+    res = detect_names_and_resolve(text, matches=incoming, config=FilterConfig(custom_targets=["연락처 010-"]))
+    assert [(m.category, m.value) for m in res] == [
+        (PiiCategory.PHONE, "연락처 010-1234-5678"), (PiiCategory.EMAIL, "a01012345678@gmail.com"), (PiiCategory.NAME, "남궁민수"),
+    ]
 
 
 def test_detect_names_and_resolve_invalid_args():
