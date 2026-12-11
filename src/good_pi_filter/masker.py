@@ -25,6 +25,8 @@ def _merge(text, matches):
 def _stars(value, keep_first=0, keep_last=0):
     """숫자 중 앞뒤 일부만 남기고 별표 처리한다(구분자는 유지)."""
     total = sum(c.isdigit() for c in value)
+    if total <= keep_first + keep_last:
+        keep_first = keep_last = 0  # 남길 자리가 없으면 숫자를 모두 가림
     out, seen = [], 0
     for c in value:
         if c.isdigit():
@@ -43,7 +45,7 @@ def _asterisk(value, kind):
         return value[0] + "*" * (len(value) - 2) + value[-1]
     if kind == "EMAIL" and "@" in value:
         local, domain = value.split("@", 1)
-        keep = 2 if len(local) > 2 else len(local) - 1
+        keep = 2 if len(local) > 2 else max(len(local) - 1, 0)
         return local[:keep] + "*" * (len(local) - keep) + "@" + domain
     if kind == "PHONE":
         groups = list(re.finditer(r"\d+", value))
@@ -85,6 +87,17 @@ def _pseudonyms(text, spans):
     return result
 
 
+def _overlay(text, matches):
+    """각 탐지 결과의 별표를 원문 위에 겹쳐, 부분 겹침에도 새지 않게 한다."""
+    chars = list(text)
+    for m in matches:
+        if m.value:
+            for i, c in enumerate(_asterisk(m.value, m.category), m.start):
+                if c == "*":
+                    chars[i] = c
+    return "".join(chars)
+
+
 def mask(text: str, matches: list[PiiMatch], config: FilterConfig) -> str:
     """개인정보를 설정된 방식으로 비식별화한다.
 
@@ -109,20 +122,14 @@ def mask(text: str, matches: list[PiiMatch], config: FilterConfig) -> str:
     if mode == "tag":
         new = [config.replacement_for(k) for _, _, k in spans]
     elif mode == "asterisk":
-        new = [_asterisk(text[s:e], k) for s, e, k in spans]
+        return _overlay(text, matches)
     elif mode == "pseudonym":
         new = _pseudonyms(text, spans)
     else:
         new = [""] * len(spans)
-    # 뒤에서부터 바꿔야 앞쪽 위치가 밀리지 않는다.
-    for (start, end, _), repl in reversed(list(zip(spans, new))):
-        text = text[:start] + repl + text[end:]
-    return text
-    if mode == "tag":
-        new = [config.replacement_for(k) for _, _, k in spans]
-    elif mode == "asterisk":
-        new = [_asterisk(text[s:e], k) for s, e, k in spans]
-    elif mode == "pseudonym":
-        new = _pseudonyms(text, spans)
-    else:
-        new = [""] * len(spans)
+    # 조각을 모아 한 번에 합치면 위치가 밀리지 않는다.
+    parts, last = [], 0
+    for (start, end, _), repl in zip(spans, new):
+        parts += [text[last:start], repl]
+        last = end
+    return "".join(parts) + text[last:]
