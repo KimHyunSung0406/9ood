@@ -15,16 +15,54 @@ pip install -i https://test.pypi.org/simple/ good-pi-filter
 ```python
 from good_pi_filter import anonymize_file
 
-result = anonymize_file(
+saved_path, stats = anonymize_file(
     "personal_data.txt",
     output_path="personal_data_anonymized.txt",
 )
-print(result.summary)
+print(saved_path)  # personal_data_anonymized.txt
+print(stats)       # {'NAME': 1, 'EMAIL': 1, 'PHONE': 1, 'RRN': 0, 'ACCOUNT': 0}
+```
+
+입력 파일(`personal_data.txt`):
+
+```text
+작성자: 홍길동
+연락처 010-1234-5678, gildong@domain.com
+```
+
+결과 파일(`personal_data_anonymized.txt`):
+
+```text
+작성자: [이름]
+연락처 [전화번호], [이메일]
+```
+
+* 지원 형식: `.txt`, `.md` (UTF-8)
+* 원본 파일은 바뀌지 않고, 결과는 새 파일로 저장됩니다.
+* `stats`에는 유형별 탐지 건수만 들어 있고 개인정보 값은 들어 있지 않습니다.
+
+### 대체 방식 바꾸기
+
+세 번째 인자 `replacements`로 대체 문자열이나 마스킹 모드를 바꿀 수 있습니다.
+
+```python
+from good_pi_filter import anonymize_file
+from good_pi_filter.models import FilterConfig
+
+# 유형별 대체 문자열 지정
+anonymize_file("personal_data.txt", "out_custom.txt", {"NAME": "<이름>"})
+# 작성자: <이름>
+# 연락처 [전화번호], [이메일]
+
+# 마스킹 모드 지정 (tag / asterisk / pseudonym / delete)
+anonymize_file("personal_data.txt", "out_asterisk.txt", FilterConfig(mode="asterisk"))
+# 작성자: 홍*동
+# 연락처 010-****-5678, gi*****@domain.com
 ```
 
 ## 4. Dependencies
 
-TODO: 구현에 사용할 외부 패키지와 각 패키지의 라이선스를 확인해 기재합니다.
+기본 기능은 Python 표준 라이브러리만 사용하며, 설치할 외부 패키지가 없습니다.
 
 ## 5. Tests
 
