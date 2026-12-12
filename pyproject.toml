@@ -14,6 +14,9 @@ authors = [
 ]
 dependencies = []
 
+[project.optional-dependencies]
+ml = ["scikit-learn>=1.3"]
+
 [project.urls]
 Homepage = "https://github.com/KimHyunSung0406/9ood"
 Documentation = "https://KimHyunSung0406.github.io/9ood/"
