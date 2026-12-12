@@ -15,25 +15,25 @@ def test_missing_sklearn_and_invalid_type(monkeypatch):
     monkeypatch.setitem(sys.modules, "sklearn.feature_extraction.text", None)
     try:
         with pytest.raises(ImportError, match=r"good_pi_filter\[ml\]"):
-            detect_names("이번 발표는 아미에르가 맡았다", use_ml=True)
+            detect_names("민수가 회의에 늦었다", use_ml=True)
     finally:
         _load_model.cache_clear()
 
 
-def test_ml_weights_loaded_and_detects_unseen_names(tmp_path):
+def test_ml_detects_unseen_sentences_not_in_training_templates(tmp_path):
     pytest.importorskip("sklearn")
     assert WEIGHTS_PATH.is_file()
     with pytest.raises(FileNotFoundError):
-        detect_ml_names("이번 발표는 아미에르가 맡았다", weights_path=tmp_path / "missing.json.gz")
-    text = "이번 발표는 아미에르가 맡았다. 어제 정해인이 보고서를 보냈다. 자료를 김민지에게 전달했다."
+        detect_ml_names("민수가 회의에 늦었다", weights_path=tmp_path / "missing.json.gz")
+    text = "아침부터 민수가 세미나에 늦었다. 방금 아미에르가 수정본을 메신저로 공유했다. 급히 백현우에게 검토를 부탁했다."
     assert detect_names(text) == []
     res = detect_names(text, use_ml=True)
-    assert [m.value for m in res] == ["아미에르", "정해인", "김민지"]
+    assert [m.value for m in res] == ["민수", "아미에르", "백현우"]
     assert all(text[m.start : m.end] == m.value and m.category == PiiCategory.NAME for m in res)
 
 
-@pytest.mark.parametrize("text", ["점심에 김치찌개가 맛있었다", "주말에 박물관이 열렸다", "어제 담당자가 보고서를 보냈다", "오늘 팀장님이 발표했다", "네트워크 연결이 지연됐다"])
-def test_ml_context_blocks_non_name_nouns_and_respects_whitelist(text):
+@pytest.mark.parametrize("text", ["삼성이 신제품을 발표했다", "의사가 진단서를 작성했다", "기자가 현장을 질문했다", "누나가 먼저 퇴근했다", "매니저가 일정을 공유했다", "점심에 김치찌개가 맛있었다"])
+def test_ml_blocks_occupations_kinship_brands_and_respects_whitelist(text):
     pytest.importorskip("sklearn")
     assert detect_names(text, use_ml=True) == []
-    assert [m.value for m in detect_names_and_resolve("어제 정해인이 보고서를 보냈다.", config=FilterConfig(whitelist=["정해인"]), use_ml=True)] == []
+    assert [m.value for m in detect_names_and_resolve("민수가 회의에 늦었다.", config=FilterConfig(whitelist=["민수"]), use_ml=True)] == []
