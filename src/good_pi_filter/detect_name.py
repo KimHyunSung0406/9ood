@@ -193,17 +193,19 @@ def _apply_custom_and_whitelist(text: str, pool: list[PiiMatch], config: FilterC
     return [m for m in combined if m.value not in wl_set and not any(ws <= m.start and m.end <= we for ws, we in wl_spans)]
 
 
-def detect_names(text: str) -> list[PiiMatch]:
+def detect_names(text: str, *, use_ml: bool = False) -> list[PiiMatch]:
     """라벨, 호칭 및 마크다운 표 단서를 바탕으로 텍스트에서 이름을 탐지한다.
 
     Args:
         text (str): 탐지할 문서 텍스트.
+        use_ml (bool): ``True``이면 ``scikit-learn`` 문맥 분류기를 추가로 실행한다.
 
     Returns:
         list[PiiMatch]: 시작 위치 순으로 정렬·중복 제거된 이름 탐지 목록 (category=``NAME``).
 
     Raises:
         TypeError: ``text``가 문자열이 아닌 경우.
+        ImportError: ``use_ml=True``일 때 ``scikit-learn``이 설치되지 않은 경우.
 
     Examples:
         >>> detect_names("작성자: 홍길동, 문의: 아미에르 님")
@@ -211,13 +213,20 @@ def detect_names(text: str) -> list[PiiMatch]:
     """
     if not isinstance(text, str):
         raise TypeError("text must be a str")
-    return _deduplicate_spans(text, _detect_label_names(text) + _detect_honorific_names(text) + _detect_markdown_table_names(text))
+    found = _detect_label_names(text) + _detect_honorific_names(text) + _detect_markdown_table_names(text)
+    if use_ml:
+        from good_pi_filter.detect_name_ml import detect_ml_names
+
+        found.extend(detect_ml_names(text))
+    return _deduplicate_spans(text, found)
 
 
 def detect_names_and_resolve(
     text: str,
     matches: list[PiiMatch] | None = None,
     config: FilterConfig | None = None,
+    *,
+    use_ml: bool = False,
 ) -> list[PiiMatch]:
     """이름 탐지 결과를 기존 탐지 목록과 합치고 사전 필터링 및 중복 구간을 병합한다.
 
@@ -227,12 +236,14 @@ def detect_names_and_resolve(
         text (str): 검사할 문서 텍스트.
         matches (list[PiiMatch] | None): 정형 탐지기에서 넘어온 1차 탐지 목록.
         config (FilterConfig | None): ``custom_targets``와 ``whitelist`` 설정 객체.
+        use_ml (bool): ``True``이면 ``scikit-learn`` 문맥 분류기를 함께 사용한다.
 
     Returns:
         list[PiiMatch]: 예외 단어가 제외되고 겹치는 구간이 병합된 최종 탐지 목록.
 
     Raises:
         TypeError: ``text``가 문자열이 아니거나 ``matches``/``config`` 타입이 잘못된 경우.
+        ImportError: ``use_ml=True``일 때 ``scikit-learn``이 설치되지 않은 경우.
 
     Examples:
         >>> cfg = FilterConfig(custom_targets=["아미에르"], whitelist=["홍길동"])
@@ -246,7 +257,7 @@ def detect_names_and_resolve(
     base = list(matches) if matches is not None else []
     if any(not isinstance(m, PiiMatch) for m in base):
         raise TypeError("matches must contain only PiiMatch instances")
-    pool = [*base, *detect_names(text)]
+    pool = [*base, *detect_names(text, use_ml=use_ml)]
     if config is not None:
         pool = _apply_custom_and_whitelist(text, pool, config)
     return _deduplicate_spans(text, pool)
