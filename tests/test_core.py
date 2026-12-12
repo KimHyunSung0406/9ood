@@ -60,3 +60,14 @@ def test_errors(tmp_path):
         read_document(str(tmp_path / "none.txt"))
     with pytest.raises(TypeError):
         anonymize_file(str(src), str(tmp_path / "o.txt"), 123)
+    with pytest.raises(ValueError):  # 잘못된 유형 키
+        anonymize_file(str(src), str(tmp_path / "o.txt"), {"email": "<메일>"})
+    with pytest.raises(ValueError):  # 출력 확장자
+        anonymize_file(str(src), str(tmp_path / "o.exe"))
+
+
+def test_path_objects_and_default_output(tmp_path):
+    src = tmp_path / "a.txt"
+    src.write_text(SAMPLE, encoding="utf-8")
+    out, _ = anonymize_file(src)
+    assert out == str(tmp_path / "a_anonymized.txt")

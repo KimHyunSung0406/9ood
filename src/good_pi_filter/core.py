@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import dataclasses
+import os
 from pathlib import Path
 
-from .detect_contact import detect_contacts  # TODO: 실제 모듈·함수 이름에 맞게 수정
+from .detect_contact import detect_contacts
 from .detect_finance import detect_finance
 from .detect_name import detect_names_and_resolve
 from .masker import mask
@@ -13,6 +14,7 @@ from .models import FilterConfig, MaskMode, PiiMatch
 from .saver import save_anonymized_text, summarize_changes
 
 SUPPORTED_SUFFIXES = (".txt", ".md")
+PathLike = str | os.PathLike
 
 
 def _to_config(replacements: dict | FilterConfig | None) -> FilterConfig:
@@ -25,11 +27,11 @@ def _to_config(replacements: dict | FilterConfig | None) -> FilterConfig:
     raise TypeError("replacements는 dict, FilterConfig 또는 None이어야 합니다.")
 
 
-def read_document(path: str) -> str:
-    """``.txt``/``.md`` 파일을 UTF-8 텍스트로 읽는다(줄바꿈은 ``\n``으로 통일).
+def read_document(path: PathLike) -> str:
+    """``.txt``/``.md`` 파일을 UTF-8 텍스트로 읽는다(줄바꿈은 LF로 통일).
 
     Args:
-        path (str): 파일 경로. 확장자는 ``.txt`` 또는 ``.md``여야 한다.
+        path (str | os.PathLike): 파일 경로. 확장자는 ``.txt`` 또는 ``.md``여야 한다.
 
     Returns:
         str: 파일 내용.
@@ -67,6 +69,7 @@ def detect_personal_info(text: str, replacements: dict | FilterConfig | None = N
 
     Raises:
         TypeError: ``text``나 ``replacements`` 타입이 잘못된 경우.
+        ValueError: ``replacements``의 유형 키나 모드 값이 올바르지 않은 경우.
 
     Examples:
         >>> [(m.category, m.value) for m in detect_personal_info("주민번호 900101-1234567")]
@@ -90,6 +93,7 @@ def replace_personal_info(text: str, replacements: dict | FilterConfig | None = 
 
     Raises:
         TypeError: ``text``나 ``replacements`` 타입이 잘못된 경우.
+        ValueError: ``replacements``의 유형 키나 모드 값이 올바르지 않은 경우.
 
     Examples:
         >>> replace_personal_info("주민번호 900101-1234567")
@@ -111,6 +115,7 @@ def remove_personal_info(text: str, replacements: dict | FilterConfig | None = N
 
     Raises:
         TypeError: ``text``나 ``replacements`` 타입이 잘못된 경우.
+        ValueError: ``replacements``의 유형 키나 모드 값이 올바르지 않은 경우.
 
     Examples:
         >>> remove_personal_info("주민번호 900101-1234567 입니다")
@@ -121,30 +126,36 @@ def remove_personal_info(text: str, replacements: dict | FilterConfig | None = N
 
 
 def anonymize_file(
-    input_path: str, output_path: str, replacements: dict | FilterConfig | None = None
+    input_path: PathLike, output_path: PathLike | None = None,
+    replacements: dict | FilterConfig | None = None,
 ) -> tuple[str, dict[str, int]]:
     """파일을 읽어 비식별화한 뒤 새 파일로 저장하고 유형별 통계를 반환한다.
 
     Args:
-        input_path (str): 입력 파일 경로(``.txt``/``.md``).
-        output_path (str): 결과 파일 경로. 상위 폴더가 없으면 만든다.
+        input_path (str | os.PathLike): 입력 파일 경로(``.txt``/``.md``).
+        output_path (str | os.PathLike | None): 결과 파일 경로(``.txt``/``.md``).
+            상위 폴더가 없으면 만든다. ``None``이면 ``<이름>_anonymized<확장자>``.
         replacements (dict | FilterConfig | None): 대체 설정. 기본은 태그 방식.
 
     Returns:
         tuple[str, dict[str, int]]: 결과 파일 경로와 유형별 탐지 건수(탐지 안 된 유형은 0).
 
     Raises:
-        ValueError: 출력 경로가 입력과 같거나, 지원하지 않는 형식이거나, UTF-8이 아닌 경우(저장 단계에서 출력이 입력과 같을 때도 포함).
         FileNotFoundError: 입력 파일이 없는 경우.
         TypeError: ``replacements`` 타입이 잘못된 경우.
+        ValueError: ``replacements``의 유형 키나 모드 값이 올바르지 않거나, 입력이
+            지원하지 않는 형식·UTF-8이 아니거나, 출력 확장자가 ``.txt``/``.md``가
+            아니거나, 출력 경로가 입력 경로와 같은 경우.
 
     Examples:
         >>> import tempfile
         >>> src = Path(tempfile.mkdtemp(), "in.txt")
         >>> _ = src.write_text("주민번호 900101-1234567", encoding="utf-8")
-        >>> anonymize_file(str(src), str(src.with_name("out.txt")))[1]["RRN"]
+        >>> anonymize_file(src, src.with_name("out.txt"))[1]["RRN"]
         1
     """
+    if output_path is not None and Path(output_path).suffix.lower() not in SUPPORTED_SUFFIXES:
+        raise ValueError("출력 파일 확장자는 .txt 또는 .md여야 합니다.")
     config = _to_config(replacements)
     text = read_document(input_path)
     matches = detect_personal_info(text, config)
