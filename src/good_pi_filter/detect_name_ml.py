@@ -13,8 +13,11 @@ from good_pi_filter.detect_name import (
 from good_pi_filter.models import PiiCategory, PiiMatch
 
 WEIGHTS_PATH = Path(__file__).with_name("name_context_weights.json.gz")
-_WINDOW, _THRESHOLD = 18, 0.70
+_WINDOW, _HEAD_KEEP, _TAIL_WINDOW, _MAX_CLAUSE = 18, 10, 16, 200
+_THRESHOLD = 0.70
+_SUBJECT_PARTICLES = frozenset({"은", "는", "이", "가", "께서", "께서는"})
 _MULTI_WS_RE = re.compile(r"\s\s+")
+_SENT_END_RE = re.compile(r"[\r\n]|[.!?](?=\s|$)")
 _CAND_RE = re.compile(
     r"(?<![가-힣])([가-힣]{2,6}?)"
     r"(께서는|께서|에게는|한테는|에게서|한테서|에게|한테|께|이랑|랑|"
@@ -31,15 +34,15 @@ _GENERIC_STOPWORDS = frozenset({
     "검사", "경찰", "작가", "감독", "배우", "가수", "기사", "승객", "주민",
     "시민", "전문가", "정부", "국회", "법원", "검찰", "삼성", "현대", "엘지",
     "네이버", "카카오", "구글", "애플", "버스", "열차", "지하철", "택시",
-    "오늘", "어제", "내일", "이번", "다음", "회의", "세미나", "발표", "보고서",
-    "문서", "자료", "일정", "업무", "안건", "결과", "계획", "기능", "모듈",
-    "코드", "시스템", "서비스", "데이터", "프로젝트", "프로그램", "패키지",
+    "오늘", "어제", "내일", "이번", "다음", "아침", "점심", "저녁", "회의",
+    "세미나", "발표", "보고서", "문서", "자료", "일정", "업무", "안건", "결과",
+    "계획", "기능", "모듈", "코드", "시스템", "서비스", "데이터", "프로젝트", "프로그램", "패키지",
 })
 _NON_NAME_ENDINGS = (
-    *ORG_ROLE_SUFFIXES, *TITLE_ENDINGS, "님", "찌개", "볶음", "덮밥", "국밥",
-    "라면", "식당", "카페", "물관", "서관", "학교", "대학", "병원", "은행",
-    "회사", "기업", "전자", "그룹", "재단", "본부", "학회", "협회", "보고서",
-    "기획서", "회의록", "시스템",
+    *ORG_ROLE_SUFFIXES, *TITLE_ENDINGS, "님", "다", "다가", "에서", "으로", "부터", "까지",
+    "찌개", "볶음", "덮밥", "국밥", "라면", "식당", "카페", "물관", "서관", "학교",
+    "대학", "병원", "은행", "회사", "기업", "전자", "그룹", "재단", "본부", "학회",
+    "협회", "보고서", "기획서", "회의록", "시스템",
 )
 
 
@@ -70,8 +73,8 @@ def _predict_proba(ctx: str, weights: dict) -> float:
 def detect_ml_names(text: str, *, weights_path: Path = WEIGHTS_PATH) -> list[PiiMatch]:
     """사전 학습된 가중치 파일로 무표지 자유 텍스트의 이름 후보를 탐지한다.
 
-    후보를 ``[CAND]``로 치환해 주변 조사·서술어 문맥만으로 분류하며 표준 라이브러리만 사용한다.
-    불용어·접미사 외 미등록 기업명·직업명·동물명은 오탐될 수 있고 학습 외 문맥은 놓칠 수 있다.
+    후보를 ``[CAND]``로 치환해 주변 조사·서술어 문맥(긴 문장은 문장 끝 서술어 포함)으로 분류하며
+    표준 라이브러리만 사용한다. 불용어·접미사 외 미등록 기업명·직업명·동물명은 오탐될 수 있다.
 
     Args:
         text (str): 탐지할 문서 텍스트.
@@ -99,7 +102,15 @@ def detect_ml_names(text: str, *, weights_path: Path = WEIGHTS_PATH) -> list[Pii
             continue
         s, e = m.start(1), m.end(1)
         left = text[max(0, s - _WINDOW) : s].rsplit("\n", 1)[-1].rsplit("\r", 1)[-1]
-        right = text[m.end(2) : m.end(2) + _WINDOW].split("\n", 1)[0].split("\r", 1)[0]
+        clause = text[m.end(2) : m.end(2) + _MAX_CLAUSE]
+        tail_part = _SENT_END_RE.split(clause, maxsplit=1)[0]
+        if particle in _SUBJECT_PARTICLES:
+            if len(tail_part) > _HEAD_KEEP + _TAIL_WINDOW:
+                right = f"{tail_part[:_HEAD_KEEP]} {tail_part[-_TAIL_WINDOW:]}"
+            else:
+                right = tail_part
+        else:
+            right = tail_part[:_WINDOW]
         if _predict_proba(f"{left}[CAND]{particle}{right}", weights) >= _THRESHOLD:
             results.append(PiiMatch(s, e, PiiCategory.NAME, cand))
     return results
