@@ -18,7 +18,7 @@ pip install -i https://test.pypi.org/simple/ good-pi-filter
 
 ### 웹 화면 (선택)
 
-저장소를 내려받은 뒤 `web` 선택 의존성(`streamlit`, Apache-2.0)을 설치하면 브라우저에서 텍스트를 붙여 넣거나 파일을 올려 결과를 확인할 수 있습니다.
+저장소를 내려받은 뒤 `web` 선택 의존성(`streamlit`, Apache-2.0)을 설치하면 브라우저에서 텍스트를 붙여 넣거나 파일을 올려 결과를 확인할 수 있습니다. 사이드바에서 마스킹 모드, 사용자 사전(`custom_targets`/`whitelist`), 문맥 기반 이름 탐지(`use_ml`) 옵션을 선택할 수 있습니다.
 
 ```bash
 pip install -e ".[web]"
