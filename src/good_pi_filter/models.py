@@ -68,14 +68,18 @@ class FilterConfig:
         replacements: 유형별 대체 문자열. 미지정 유형은 기본값 사용.
         custom_targets: 유형과 무관하게 강제로 마스킹할 단어 목록.
         whitelist: 마스킹하지 않을 예외 단어 목록 (``custom_targets``와 겹치면 오류).
+        use_ml: 무표지 자유 텍스트용 문맥 이름 분류기 활성화 여부. 기본 ``False``.
     """
 
     mode: str = MaskMode.TAG.value
     replacements: dict[str, str] = field(default_factory=dict)
     custom_targets: list[str] = field(default_factory=list)
     whitelist: list[str] = field(default_factory=list)
+    use_ml: bool = False
 
     def __post_init__(self) -> None:
+        if not isinstance(self.use_ml, bool):
+            raise TypeError("use_ml은 bool이어야 합니다")
         self.mode = _check(self.mode, MaskMode, "마스킹 모드")
         custom = {_check(k, PiiCategory, "유형"): v for k, v in self.replacements.items()}
         if overlap := set(self.custom_targets) & set(self.whitelist):
