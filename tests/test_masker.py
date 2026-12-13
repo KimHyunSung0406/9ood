@@ -60,6 +60,7 @@ def test_short_values(category, value):
     ("ACCOUNT", "110-123-456789", "***-***-**6789"),
     ("PHONE", "123-45-678", "123-**-678"),    # 경계: 2/8 = 정확히 25%면 유지
     ("PHONE", "123-45-6789", "***-**-****"),  # 경계 직후: 2/9 < 25%면 모두 가림
+    ("PHONE", "02-1234567", "**-*******"),    # 2그룹 9자리: 2/9(22%)라 모두 가림
 ])
 def test_min_mask_ratio(category, value, expected):
     result = mask(value, [make(value, 0, len(value), category)], FilterConfig(mode="asterisk"))

@@ -4,6 +4,11 @@ import re
 
 from .models import DEFAULT_REPLACEMENTS, FilterConfig, MaskMode, PiiMatch
 
+# 별표 모드에서 전화번호·계좌번호의 숫자 중 최소한 가려야 하는 비율.
+# 목표 비율이 아니라 하한이다: 이 값에 걸리지 않는 입력은 원래 규칙대로 가린다.
+# 031-123-4567(10자리 중 3자리, 30%)보다 낮아야 기존 형식이 유지된다.
+_MIN_MASK_RATIO = 0.25
+
 
 def _merge(text, matches):
     """겹치는 구간을 합쳐 (시작, 끝, 유형) 목록을 만든다."""
@@ -22,11 +27,6 @@ def _merge(text, matches):
     return spans
 
 
-# 별표 모드에서 전화번호·계좌번호의 숫자 중 최소한 가려야 하는 비율
-# 031-123-4567(10자리 중 3자리, 30%)보다 낮아야 기존 형식이 유지된다.
-MIN_MASK_RATIO = 0.25
-
-
 def _stars(value, keep_first=0, keep_last=0):
     """숫자 중 앞뒤 일부만 남기고 별표 처리한다(구분자는 유지)."""
     total = sum(c.isdigit() for c in value)
@@ -43,9 +43,9 @@ def _stars(value, keep_first=0, keep_last=0):
 
 
 def _min_ratio(value, masked):
-    """가려진 숫자가 ``MIN_MASK_RATIO`` 미만이면 숫자를 모두 가린다."""
+    """가려진 숫자가 ``_MIN_MASK_RATIO`` 미만이면 숫자를 모두 가린다."""
     total = sum(c.isdigit() for c in value)
-    if masked.count("*") < total * MIN_MASK_RATIO:
+    if masked.count("*") < total * _MIN_MASK_RATIO:
         return _stars(value)
     return masked
 
@@ -53,8 +53,11 @@ def _min_ratio(value, masked):
 def _asterisk(value, kind):
     """유형별 부분 별표 마스킹을 적용한다.
 
-    전화번호와 계좌번호는 가려지는 숫자가 전체 숫자의 ``MIN_MASK_RATIO``
+    전화번호와 계좌번호는 가려지는 숫자가 전체 숫자의 ``_MIN_MASK_RATIO``
     미만이면 숫자를 모두 가린다 (예: ``1234-5678`` -> ``****-****``).
+    전화번호는 숫자 묶음이 3개 이상이면 가운데 묶음만 가리고, 아니면 앞 3자리와
+    뒤 4자리를 남기므로 하이픈 모양에 따라 결과가 다를 수 있다
+    (``02-123-4567`` -> ``02-***-4567``, ``02-1234567`` -> ``**-*******``).
     """
     if kind == "NAME":
         if len(value) < 3:
