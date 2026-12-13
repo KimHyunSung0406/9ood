@@ -59,7 +59,13 @@ def decode_upload(name: str, data: bytes) -> str:
         raise ValueError("UTF-8로 읽을 수 없는 파일입니다.") from None
 
 
-def build_config(mode: str, replacements: dict[str, str], custom: str, whitelist: str) -> FilterConfig:
+def build_config(
+    mode: str,
+    replacements: dict[str, str],
+    custom: str,
+    whitelist: str,
+    use_ml: bool = False,
+) -> FilterConfig:
     """화면 입력값으로 ``FilterConfig``를 만든다.
 
     Args:
@@ -67,21 +73,25 @@ def build_config(mode: str, replacements: dict[str, str], custom: str, whitelist
         replacements (dict[str, str]): 유형별 대체 문자열. 빈 값은 무시한다.
         custom (str): 강제 마스킹 단어. 한 줄에 하나씩 적는다.
         whitelist (str): 마스킹하지 않을 예외 단어. 한 줄에 하나씩 적는다.
+        use_ml (bool): 무표지 자유 텍스트용 문맥 이름 분류기 활성화 여부. 기본 ``False``.
 
     Returns:
         FilterConfig: 입력값이 반영된 설정.
 
     Raises:
+        TypeError: ``use_ml``이 ``bool``이 아닌 경우.
         ValueError: 모드나 유형이 올바르지 않거나 두 단어 목록이 겹치는 경우.
 
     Examples:
         >>> build_config("tag", {"NAME": ""}, "아미에르\\n\\n", "").custom_targets
         ['아미에르']
+        >>> build_config("tag", {}, "", "", use_ml=True).use_ml
+        True
     """
     words = lambda text: [w.strip() for w in text.splitlines() if w.strip()]
     return FilterConfig(
         mode=mode, replacements={k: v for k, v in replacements.items() if v},
-        custom_targets=words(custom), whitelist=words(whitelist),
+        custom_targets=words(custom), whitelist=words(whitelist), use_ml=use_ml,
     )
 
 
@@ -102,6 +112,10 @@ def run() -> None:
                                                       placeholder=DEFAULT_REPLACEMENTS[c.value])
         custom = st.text_area("강제 마스킹 단어 (한 줄에 하나)")
         whitelist = st.text_area("예외 단어 (한 줄에 하나)")
+        use_ml = st.checkbox(
+            "문맥 기반 이름 탐지 (ML)",
+            help="라벨·호칭이 없는 문장에서도 주변 조사·서술어 문맥으로 이름을 보조 탐지합니다.",
+        )
     upload = st.file_uploader("파일 업로드 (.txt, .md)", type=["txt", "md"])
     pasted = st.text_area("또는 텍스트 붙여넣기", height=160)
     if upload is None and not pasted.strip():
@@ -110,7 +124,8 @@ def run() -> None:
     name = upload.name if upload else "pasted.txt"
     try:
         text = decode_upload(name, upload.getvalue()) if upload else pasted
-        result, stats = process_text(text, build_config(mode, replacements, custom, whitelist))
+        cfg = build_config(mode, replacements, custom, whitelist, use_ml=use_ml)
+        result, stats = process_text(text, cfg)
     except ValueError as exc:
         st.error(f"오류: {exc}")
         return

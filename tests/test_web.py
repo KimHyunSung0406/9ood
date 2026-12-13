@@ -1,5 +1,7 @@
 """웹 인터페이스 로직 테스트(Streamlit 없이 실행). 모든 이름과 번호는 가상의 값이다."""
 
+from pathlib import Path
+
 import pytest
 
 from good_pi_filter.models import FilterConfig
@@ -43,3 +45,29 @@ def test_decode_upload():
         with pytest.raises(ValueError) as info:
             decode_upload(name, data)
         assert "secret" not in str(info.value)
+
+
+def test_build_config_and_process_text_use_ml():
+    text = "오후에 민수랑 회의했다."
+    assert process_text(text, build_config("tag", {}, "", "")) == (
+        text,
+        {"NAME": 0, "EMAIL": 0, "PHONE": 0, "RRN": 0, "ACCOUNT": 0},
+    )
+    cfg = build_config("tag", {}, "", "", use_ml=True)
+    assert cfg.use_ml is True
+    result, stats = process_text(text, cfg)
+    assert result == "오후에 [이름]랑 회의했다." and stats["NAME"] == 1
+    with pytest.raises(TypeError):
+        build_config("tag", {}, "", "", use_ml="yes")
+
+
+def test_streamlit_sidebar_ml_checkbox():
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+
+    web_path = Path(__file__).resolve().parents[1] / "src/good_pi_filter/web.py"
+    at = AppTest.from_file(str(web_path)).run()
+    at.main.text_area[0].set_value("오후에 민수랑 회의했다.").run()
+    assert at.main.text_area[2].value == "오후에 민수랑 회의했다."
+    at.sidebar.checkbox[0].check().run()
+    assert at.main.text_area[2].value == "오후에 [이름]랑 회의했다."
