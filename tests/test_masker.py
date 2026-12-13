@@ -58,6 +58,8 @@ def test_short_values(category, value):
     ("PHONE", "031-123-4567", "031-***-4567"),
     ("PHONE", "010-1234-5678", "010-****-5678"),
     ("ACCOUNT", "110-123-456789", "***-***-**6789"),
+    ("PHONE", "123-45-678", "123-**-678"),    # 경계: 2/8 = 정확히 25%면 유지
+    ("PHONE", "123-45-6789", "***-**-****"),  # 경계 직후: 2/9 < 25%면 모두 가림
 ])
 def test_min_mask_ratio(category, value, expected):
     result = mask(value, [make(value, 0, len(value), category)], FilterConfig(mode="asterisk"))
