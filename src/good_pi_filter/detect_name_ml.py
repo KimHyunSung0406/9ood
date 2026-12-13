@@ -1,4 +1,4 @@
-"""사전 학습된 가중치 파일을 순수 파이썬으로 로드해 자유 텍스트 이름 문맥을 분류한다."""
+"""자체 합성 문맥 템플릿(MIT) 기반 가중치 파일을 순수 파이썬으로 로드해 이름을 분류한다."""
 
 from functools import lru_cache
 import gzip
@@ -98,9 +98,8 @@ def detect_ml_names(text: str, *, weights_path: Path = WEIGHTS_PATH) -> list[Pii
         if cand in blocked or cand.endswith(_NON_NAME_ENDINGS):
             continue
         s, e = m.start(1), m.end(1)
-        left = text[max(0, s - _WINDOW) : s].splitlines()[-1] if s > 0 else ""
-        tail = text[m.end(2) : min(len(text), m.end(2) + _WINDOW)]
-        right = (tail.splitlines() or [""])[0]
+        left = text[max(0, s - _WINDOW) : s].rsplit("\n", 1)[-1].rsplit("\r", 1)[-1]
+        right = text[m.end(2) : m.end(2) + _WINDOW].split("\n", 1)[0].split("\r", 1)[0]
         if _predict_proba(f"{left}[CAND]{particle}{right}", weights) >= _THRESHOLD:
             results.append(PiiMatch(s, e, PiiCategory.NAME, cand))
     return results

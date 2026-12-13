@@ -49,6 +49,7 @@ def test_ml_detects_unseen_sentences_and_anonymize_file(tmp_path):
 
 
 @pytest.mark.parametrize("text", [
+    "어제 보고서를 보냈다\n김밥이", "어제 보고서를 보냈다\r\n김밥이",
     "고양이가 먼저 퇴근했다", "강아지가 회의에 늦었다",
     "회사가 신제품을 발표했다", "정부가 대책을 발표했다",
     "학생이 질문을 남겼다", "고객이 문의를 남겼다", "팀원이 보고서를 보냈다",
