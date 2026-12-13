@@ -89,8 +89,8 @@ def run() -> None:
     """Streamlit 화면을 그린다. ``streamlit run``으로 실행할 때만 호출된다."""
     import streamlit as st
 
-    st.set_page_config(page_title="개인정보 비식별화", layout="wide")
-    st.title("문서 개인정보 비식별화")
+    st.set_page_config(page_title="9ood PI Filter", layout="wide")
+    st.title("9ood PI Filter")
     st.info("문서는 디스크에 저장되지 않고 메모리에서만 처리됩니다. "
             "인터넷에 공개 배포한 경우에는 민감한 문서를 올리지 마세요.")
     with st.sidebar:
