@@ -14,6 +14,9 @@ authors = [
 ]
 dependencies = []
 
+[project.optional-dependencies]
+web = ["streamlit>=1.68"]
+
 [project.urls]
 Homepage = "https://github.com/KimHyunSung0406/9ood"
 Documentation = "https://KimHyunSung0406.github.io/9ood/"
