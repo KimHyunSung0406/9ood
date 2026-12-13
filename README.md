@@ -44,6 +44,7 @@ print(stats)       # {'NAME': 1, 'EMAIL': 1, 'PHONE': 1, 'RRN': 0, 'ACCOUNT': 0}
 ### 대체 방식 바꾸기
 
 세 번째 인자 `replacements`로 대체 문자열이나 마스킹 모드를 바꿀 수 있습니다.
+dict의 키는 `NAME`, `EMAIL`, `PHONE`, `RRN`, `ACCOUNT` 중 하나이며 대문자로 써야 합니다 (`"name"`처럼 소문자를 쓰면 `ValueError`).
 
 ```python
 from good_pi_filter import anonymize_file
