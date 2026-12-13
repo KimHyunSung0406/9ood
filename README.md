@@ -65,11 +65,14 @@ anonymize_file("personal_data.txt", "out_custom.txt", {"NAME": "<이름>"})
 anonymize_file("personal_data.txt", "out_asterisk.txt", FilterConfig(mode="asterisk"))
 # 작성자: 홍*동
 # 연락처 010-****-5678, gi*****@domain.com
+
+# 무표지 자유 텍스트 문맥 이름 분류기 활성화 (외부 패키지 설치 불필요)
+anonymize_file("personal_data.txt", "out_ml.txt", FilterConfig(use_ml=True))
 ```
 
 ## 4. Dependencies
 
-기본 기능은 Python 표준 라이브러리만 사용하며, 설치할 외부 패키지가 없습니다.
+기본 기능(`FilterConfig(use_ml=True)` 추론 포함)은 Python 표준 라이브러리만 사용하며 설치할 외부 패키지가 없습니다. 가중치 재학습 스크립트(`scripts/train_name_ml.py`)를 실행할 때만 선택 의존성 `pip install -e ".[ml]"`(`scikit-learn>=1.7`, BSD-3-Clause License)이 필요합니다.
 
 ## 5. Tests
 
