@@ -16,6 +16,15 @@
 pip install -i https://test.pypi.org/simple/ good-pi-filter
 ```
 
+### 웹 화면 (선택)
+
+저장소를 내려받은 뒤 `web` 선택 의존성(`streamlit`, Apache-2.0)을 설치하면 브라우저에서 텍스트를 붙여 넣거나 파일을 올려 결과를 확인할 수 있습니다.
+
+```bash
+pip install -e ".[web]"
+streamlit run src/good_pi_filter/web.py
+```
+
 ## 3. Quick start
 
 ```python
