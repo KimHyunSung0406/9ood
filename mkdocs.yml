@@ -9,7 +9,6 @@ nav:
   - Proposal: proposal.md
   - Team rules: team_rules.md
   - API: api.md
-  - Presentation: presentation/script.md
 
 plugins:
   - search
