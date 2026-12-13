@@ -16,6 +16,7 @@ dependencies = []
 
 [project.optional-dependencies]
 ml = ["scikit-learn>=1.7"]
+web = ["streamlit>=1.45"]
 
 [project.urls]
 Homepage = "https://github.com/KimHyunSung0406/9ood"
