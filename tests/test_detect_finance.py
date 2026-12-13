@@ -9,13 +9,18 @@ def _found(text):
     return [(m.category, m.value) for m in detect_finance(text)]
 
 
-@pytest.mark.parametrize("rrn", ["900101-1234567", "010203-3456789", "850630-2345678"])
+@pytest.mark.parametrize("rrn", [
+    "900101-1234567", "010203-3456789", "850630-2345678",
+    "900101-5234567", "850630-6345678", "010203-7456789", "991231-8567890",  # 외국인등록번호
+])
 def test_rrn_detected(rrn):
     assert _found(f"주민번호 {rrn} 입니다") == [("RRN", rrn)]
 
 
 @pytest.mark.parametrize("text", [
-    "900101-5234567",   # 뒷자리 첫 숫자가 [1-4]가 아님
+    "900101-9234567",   # 뒷자리 첫 숫자가 9 (1~8이 아님)
+    "900101-0234567",   # 뒷자리 첫 숫자가 0
+    "900101-5234567-01",  # 외국인 번호도 하이픈으로 이어진 코드는 제외
     "991332-1234567",   # 월이 13
     "900132-1234567",   # 일이 32
     "9001011234567",    # 하이픈 없음
@@ -55,6 +60,10 @@ def test_account_detected_with_span(text, number):
 ])
 def test_account_rejected(text):
     assert detect_finance(text) == []
+
+
+def test_foreign_rrn_is_rrn_category():
+    assert _found("계좌 900101-5234567") == [("RRN", "900101-5234567")]
 
 
 def test_rrn_wins_over_overlapping_account():
