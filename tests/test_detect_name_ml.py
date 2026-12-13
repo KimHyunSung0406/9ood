@@ -50,6 +50,8 @@ def test_ml_detects_unseen_sentences_and_anonymize_file(tmp_path):
 
 @pytest.mark.parametrize("text", [
     "어제 보고서를 보냈다\n김밥이", "어제 보고서를 보냈다\r\n김밥이",
+    "이번 업데이트는 사용자의 편의를 위해 여러 화면 구성을 새롭게 개선했습니다.",
+    "오랜만에 맑게 갠 가을 하늘 아래서 산책로는 시민들을 위해 쾌적하게 조성되었습니다.",
     "고양이가 먼저 퇴근했다", "강아지가 회의에 늦었다",
     "회사가 신제품을 발표했다", "정부가 대책을 발표했다",
     "학생이 질문을 남겼다", "고객이 문의를 남겼다", "팀원이 보고서를 보냈다",
@@ -59,3 +61,13 @@ def test_ml_blocks_animals_orgs_roles_and_respects_whitelist(text):
     assert detect_names(text, use_ml=True) == []
     cfg = FilterConfig(whitelist=["민수"], use_ml=True)
     assert detect_names_and_resolve("민수랑 회의했다.", config=cfg) == []
+
+
+def test_ml_long_sentence_tail_and_topic_particle():
+    prose = (
+        "오랜만에 맑게 갠 가을 하늘 아래서 김민준은 바쁜 일상 속에서 잠시 잊고 지냈던 "
+        "어린 시절의 추억과 대화를 떠올리며 천천히 공원 산책로를 걸어갔습니다."
+    )
+    assert [m.value for m in detect_names(prose, use_ml=True)] == ["김민준"]
+    mixed = "이번 기획안은 바쁜 일정 속에서도 a@b.com 확인을 거쳐 어제 정해인이 최종 발표했습니다."
+    assert [m.value for m in detect_names(mixed, use_ml=True)] == ["정해인"]
