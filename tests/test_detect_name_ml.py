@@ -69,5 +69,7 @@ def test_ml_long_sentence_tail_and_topic_particle():
         "어린 시절의 추억과 대화를 떠올리며 천천히 공원 산책로를 걸어갔습니다."
     )
     assert [m.value for m in detect_names(prose, use_ml=True)] == ["김민준"]
+    mid = "아미에르가 이번 프로젝트 최종 발표를 성공적으로 마쳤다."
+    assert [m.value for m in detect_names(mid, use_ml=True)] == ["아미에르"]
     mixed = "이번 기획안은 바쁜 일정 속에서도 a@b.com 확인을 거쳐 어제 정해인이 최종 발표했습니다."
     assert [m.value for m in detect_names(mixed, use_ml=True)] == ["정해인"]

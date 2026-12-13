@@ -13,7 +13,9 @@ from good_pi_filter.detect_name import (
 from good_pi_filter.models import PiiCategory, PiiMatch
 
 WEIGHTS_PATH = Path(__file__).with_name("name_context_weights.json.gz")
-_WINDOW, _TAIL_WINDOW, _MAX_CLAUSE, _THRESHOLD = 18, 16, 200, 0.70
+_WINDOW, _HEAD_KEEP, _TAIL_WINDOW, _MAX_CLAUSE = 18, 10, 16, 200
+_THRESHOLD = 0.70
+_SUBJECT_PARTICLES = frozenset({"은", "는", "이", "가", "께서", "께서는"})
 _MULTI_WS_RE = re.compile(r"\s\s+")
 _SENT_END_RE = re.compile(r"[\r\n]|[.!?](?=\s|$)")
 _CAND_RE = re.compile(
@@ -102,8 +104,11 @@ def detect_ml_names(text: str, *, weights_path: Path = WEIGHTS_PATH) -> list[Pii
         left = text[max(0, s - _WINDOW) : s].rsplit("\n", 1)[-1].rsplit("\r", 1)[-1]
         clause = text[m.end(2) : m.end(2) + _MAX_CLAUSE]
         tail_part = _SENT_END_RE.split(clause, maxsplit=1)[0]
-        if len(tail_part) > _WINDOW + _TAIL_WINDOW:
-            right = f"{tail_part[:10]} {tail_part[-_TAIL_WINDOW:]}"
+        if particle in _SUBJECT_PARTICLES:
+            if len(tail_part) > _HEAD_KEEP + _TAIL_WINDOW:
+                right = f"{tail_part[:_HEAD_KEEP]} {tail_part[-_TAIL_WINDOW:]}"
+            else:
+                right = tail_part
         else:
             right = tail_part[:_WINDOW]
         if _predict_proba(f"{left}[CAND]{particle}{right}", weights) >= _THRESHOLD:
