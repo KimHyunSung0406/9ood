@@ -15,6 +15,7 @@ authors = [
 dependencies = []
 
 [project.optional-dependencies]
+ml = ["scikit-learn>=1.7"]
 web = ["streamlit>=1.68"]
 
 [project.urls]
