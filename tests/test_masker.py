@@ -51,6 +51,19 @@ def test_short_values(category, value):
     assert not any(c.isdigit() for c in result)
 
 
+@pytest.mark.parametrize("category, value, expected", [
+    ("PHONE", "1234-5678", "****-****"),      # 1/8만 가려져서 모두 가림
+    ("ACCOUNT", "12345", "*****"),            # 1/5만 가려져서 모두 가림
+    ("PHONE", "02-123-4567", "02-***-4567"),  # 3/9 가려짐: 기존 형식 유지
+    ("PHONE", "031-123-4567", "031-***-4567"),
+    ("PHONE", "010-1234-5678", "010-****-5678"),
+    ("ACCOUNT", "110-123-456789", "***-***-**6789"),
+])
+def test_min_mask_ratio(category, value, expected):
+    result = mask(value, [make(value, 0, len(value), category)], FilterConfig(mode="asterisk"))
+    assert result == expected
+
+
 def test_partial_overlap():
     text = "010-1234-5678 홍길동"
     matches = [make(text, 0, 13, "PHONE"), make(text, 9, len(text))]

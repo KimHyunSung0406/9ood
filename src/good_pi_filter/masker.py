@@ -22,6 +22,10 @@ def _merge(text, matches):
     return spans
 
 
+# 별표 모드에서 전화번호·계좌번호의 숫자 중 최소한 가려야 하는 비율
+MIN_MASK_RATIO = 0.25
+
+
 def _stars(value, keep_first=0, keep_last=0):
     """숫자 중 앞뒤 일부만 남기고 별표 처리한다(구분자는 유지)."""
     total = sum(c.isdigit() for c in value)
@@ -37,8 +41,20 @@ def _stars(value, keep_first=0, keep_last=0):
     return "".join(out)
 
 
+def _min_ratio(value, masked):
+    """가려진 숫자가 ``MIN_MASK_RATIO`` 미만이면 숫자를 모두 가린다."""
+    total = sum(c.isdigit() for c in value)
+    if masked.count("*") < total * MIN_MASK_RATIO:
+        return _stars(value)
+    return masked
+
+
 def _asterisk(value, kind):
-    """유형별 부분 별표 마스킹을 적용한다."""
+    """유형별 부분 별표 마스킹을 적용한다.
+
+    전화번호와 계좌번호는 가려지는 숫자가 전체 숫자의 ``MIN_MASK_RATIO``
+    미만이면 숫자를 모두 가린다 (예: ``1234-5678`` -> ``****-****``).
+    """
     if kind == "NAME":
         if len(value) < 3:
             return value[0] + "*" if len(value) == 2 else "*"
@@ -51,12 +67,12 @@ def _asterisk(value, kind):
         groups = list(re.finditer(r"\d+", value))
         if len(groups) >= 3:  # 가운데 번호만 가림
             s, e = groups[-2].span()
-            return value[:s] + "*" * (e - s) + value[e:]
-        return _stars(value, keep_first=3, keep_last=4)
+            return _min_ratio(value, value[:s] + "*" * (e - s) + value[e:])
+        return _min_ratio(value, _stars(value, keep_first=3, keep_last=4))
     if kind == "RRN":
         return _stars(value, keep_first=6)
     if kind == "ACCOUNT":
-        return _stars(value, keep_last=4)
+        return _min_ratio(value, _stars(value, keep_last=4))
     return "*" * len(value)
 
 
